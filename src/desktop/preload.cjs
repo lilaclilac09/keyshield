@@ -25,7 +25,7 @@ const brokerBridge = brokerPortArg ? {
   },
 } : {};
 
-contextBridge.exposeInMainWorld('keyshieldDesktop', {
+contextBridge.exposeInMainWorld('keyshieldDesktop', Object.freeze({
   ...brokerBridge,
   isDesktop: true,
   platform: process.platform,
@@ -41,4 +41,4 @@ contextBridge.exposeInMainWorld('keyshieldDesktop', {
   getDiagnostics: () => ipcRenderer.invoke('ks-diagnostics'),
   retry: () => ipcRenderer.send('ks-retry'),
   quit: () => ipcRenderer.send('ks-quit'),
-});
+}));
