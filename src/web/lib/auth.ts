@@ -847,7 +847,10 @@ export function needsVaultPasskeyEnrollment(userId: string): boolean {
   return localStorage.getItem(PASSKEY_VAULT_SETUP_USER) === userId;
 }
 
-function vaultPasskeyPrfError(userId: string): Error {
+function vaultPasskeyPrfError(userId: string, canRetryUnlock: boolean): Error {
+  if (canRetryUnlock) {
+    return new Error('This passkey did not return a vault key. Try unlocking again with the passkey enrolled for Device Vault.');
+  }
   localStorage.setItem(PASSKEY_VAULT_SETUP_USER, userId);
   return new Error('This passkey did not return a vault key. Enroll a PRF-capable passkey to use Device Vault.');
 }
@@ -995,6 +998,11 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
   const allowCreds = (opts.allowCredentials ?? []).map((c: { id: string }) => ({
     ...c, id: _b64urlToBuffer(c.id),
   }));
+  const unlockAndClearEnrollment = async (prfOutput: ArrayBuffer, assertion: unknown) => {
+    const result = await unlockVault(prfOutput, assertion);
+    if (needsVaultPasskeyEnrollment(userId)) localStorage.removeItem(PASSKEY_VAULT_SETUP_USER);
+    return result;
+  };
 
   // Fast path: vaultId was cached at enroll/unlock time → ask CF Worker for
   // a challenge bound to that vaultId and do a single WebAuthn ceremony.
@@ -1015,7 +1023,7 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
     const credential = await navigator.credentials.get({ publicKey: realOpts }) as PublicKeyCredential;
     const realExt = credential.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
     const prfOutput = realExt?.prf?.results?.first;
-    if (!prfOutput) throw vaultPasskeyPrfError(userId);
+    if (!prfOutput) throw vaultPasskeyPrfError(userId, true);
     const resp = credential.response as AuthenticatorAssertionResponse;
     const assertion = {
       id: credential.id,
@@ -1028,7 +1036,7 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
         userHandle: resp.userHandle ? _bufferToB64url(resp.userHandle) : undefined,
       },
     };
-    return await unlockVault(prfOutput, assertion);
+    return await unlockAndClearEnrollment(prfOutput, assertion);
   }
 
   // Probe ceremony — only runs once per device (until cache is cleared).
@@ -1041,7 +1049,7 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
   const probe = await navigator.credentials.get({ publicKey: probeOpts }) as PublicKeyCredential;
   const probeExt = probe.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
   const prfOutput = probeExt?.prf?.results?.first;
-  if (!prfOutput) throw vaultPasskeyPrfError(userId);
+  if (!prfOutput) throw vaultPasskeyPrfError(userId, allowCreds.length > 1);
 
   const cfChallenge = await getCfChallenge(prfOutput);
   const realOpts = {
@@ -1064,7 +1072,7 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
     },
   };
 
-  return await unlockVault(prfOutput, assertion);
+  return await unlockAndClearEnrollment(prfOutput, assertion);
 }
 
 export async function listPasskeys(): Promise<Array<{ id: string; name: string; createdAt: number }>> {
