@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Key, Plus, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Key, Lock, Plus, ShieldCheck, ArrowRight } from 'lucide-react';
 import { VaultItem } from '../../types';
 import { VaultItemCard } from '../VaultItemCard';
 import { StatCard } from '../ui/Card';
@@ -10,6 +10,8 @@ import { formatStoredApiCard } from '../../lib/provider-catalog';
 import { emitAppFeedback } from '../../lib/app-feedback';
 import { humanActionError } from '../../lib/human-usable';
 import { VaultSyncChangeError } from '../../lib/vault-sync-status';
+import { lockVault, VAULT_SYNC_CONFIG_ERROR, SYNC_URL } from '../../lib/vault-session';
+import { emitVaultChanged } from '../../lib/vault-list';
 import { AgentApprovalsPanel } from './AgentApprovalsPanel';
 
 interface Props {
@@ -78,7 +80,18 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
   <div className="space-y-6">
     {window.keyshieldDesktop?.broker && <AgentApprovalsPanel broker={window.keyshieldDesktop.broker} />}
     <div className="rounded-xl border border-[#243365] bg-[#131c39] p-4 space-y-3">
-      <p className="text-[16px] font-semibold text-white">Keychain — paste a key</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[16px] font-semibold text-white">Keychain — paste a key</p>
+        {unlocked && (
+          <button
+            type="button"
+            onClick={() => { lockVault(); emitVaultChanged(); }}
+            className="h-8 px-3 rounded-lg border border-[#243365] text-[11px] uppercase tracking-wider text-[#a8b3d8] hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Lock size={12} /> Lock
+          </button>
+        )}
+      </div>
       <p className="text-[12px] text-[#8a96c2]">Dashboard saves require an unlocked Device Vault: keys are encrypted on this device and only ciphertext is synced. They are not saved locally in plaintext. Enter or paste the credential you want to save. The Safari extension saves to its own separate vault.</p>
       <p className="text-[12px] text-[#8a96c2]">Per-agent use of Device Vault keys is not available in this app. Saving here does not give agents access. Approval exists only as an opt-in development mock, not in the packaged app.</p>
       <p className="text-[12px] text-[#8a96c2]">Legacy non-ZK /manage/store records are separate: they contain backend-readable plaintext, local to this device only if the backend runs here. Dashboard saves do not use that path.</p>
@@ -90,7 +103,9 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
       </div>
       {busy && <p className="text-[12px] text-[#8a96c2]">Next step: wait for the save result before closing this window.</p>}
       {msg && <p className="text-[13px] text-[#a8b3d8]">{msg}</p>}
-      {(needsVault || !unlocked) && <DeviceVaultConsent onUnlock={onUnlock} />}
+      {!SYNC_URL
+        ? <p role="alert" className="text-[13px] text-red-300">{VAULT_SYNC_CONFIG_ERROR}</p>
+        : (needsVault || !unlocked) && <DeviceVaultConsent onUnlock={onUnlock} />}
     </div>
     <div data-testid="vault-saved-apis" className="rounded-xl border border-[#243365] bg-[#0e1631] p-4 space-y-3">
       <div className="flex items-baseline justify-between gap-3">

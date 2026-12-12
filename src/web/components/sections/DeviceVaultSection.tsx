@@ -27,11 +27,12 @@ import {
   X, Check, Trash2, ChevronDown, ChevronUp, Fingerprint, ArrowRight, Cpu,
 } from 'lucide-react';
 
-import { apiFetch, proxyFetch, registerPasskey, requestVaultUnlock, getPasskeyTrust, setPasskeyTrust, getWalletAddress, API_BASE, getToken, PasskeyAlreadyEnrolledError } from '../../lib/auth';
+import { apiFetch, proxyFetch, registerPasskey, requestVaultUnlock, getPasskeyTrust, setPasskeyTrust, getWalletAddress, API_BASE, getToken, PasskeyAlreadyEnrolledError, needsVaultPasskeyEnrollment } from '../../lib/auth';
 import {
   isVaultUnlocked, lockVault, listEntries, removeEntry,
 } from '../../lib/vault-session';
 import { saveKeyOnDevice } from '../../lib/device-save';
+import { emitVaultChanged } from '../../lib/vault-list';
 import type { VaultEntry } from '../../lib/vault';
 import { ZkModeCard } from './ZkModeCard';
 
@@ -552,7 +553,7 @@ export const DeviceVaultSection: React.FC = () => {
   const [showAdd, setShowAdd]   = useState(false);
   const trustedUser = trust?.userId;
   const token = getToken();
-  const needsEnrollment = !trustedUser || trustedUser === unenrolledUser;
+  const needsEnrollment = !trustedUser || trustedUser === unenrolledUser || needsVaultPasskeyEnrollment(trustedUser);
 
   useEffect(() => {
     setUnenrolledUser(null);
@@ -591,12 +592,18 @@ export const DeviceVaultSection: React.FC = () => {
     setPhaseMsg('Tap your passkey to enroll…');
     setErr('');
     try {
-      await registerPasskey('Device Vault');
+      const registration = await registerPasskey('Device Vault');
+      if (!registration.vaultEnrolled) {
+        setUnenrolledUser(trustedUser ?? getPasskeyTrust()?.userId ?? null);
+        setErr(registration.vaultWarning ?? 'Device Vault enrollment failed.');
+        return;
+      }
       setUnenrolledUser(null);
       refresh();
       setPhaseMsg('Unlocking…');
       await requestVaultUnlock();
       refresh();
+      emitVaultChanged();
     } catch (e2) {
       if (e2 instanceof PasskeyAlreadyEnrolledError) {
         // Passkey exists on this authenticator already — set local trust so
@@ -608,6 +615,7 @@ export const DeviceVaultSection: React.FC = () => {
         try {
           await requestVaultUnlock();
           refresh();
+          emitVaultChanged();
         } catch (e3) {
           setErr(e3 instanceof Error ? e3.message : 'Unlock failed');
         }
@@ -627,6 +635,7 @@ export const DeviceVaultSection: React.FC = () => {
     try {
       await requestVaultUnlock();
       refresh();
+      emitVaultChanged();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : 'Unlock failed');
     } finally {
@@ -638,6 +647,7 @@ export const DeviceVaultSection: React.FC = () => {
   const lock = () => {
     lockVault();
     refresh();
+    emitVaultChanged();
   };
 
   const remove = async (upstream: string) => {

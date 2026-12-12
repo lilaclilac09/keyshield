@@ -400,6 +400,15 @@ describe('central guards and consent', () => {
     expect(findNode(tree, node => node.type === DeviceVaultConsent)).toBeUndefined();
     expect(requests).toHaveLength(0);
   });
+  it('keeps a Lock control available in the unlocked vault and notifies the dashboard on lock', async () => {
+    await unlock();
+    const dispatch = vi.spyOn(window, 'dispatchEvent');
+    const tree = render(() => VaultSection({ ...vaultProps, unlocked: true }));
+    const lock = findNode(tree, node => node.type === 'button' && renderedText(node).trim() === 'Lock');
+    lock.props.onClick();
+    expect(vaultSession.isVaultUnlocked()).toBe(false);
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'ks-vault-changed' }));
+  });
   it.each(['sessions', 'reveal field'] as const)('%s never renders token characters or fragments until explicitly revealed', (surface) => {
     const token = 'SYNTHETIC-TOKEN-PRIVATE-PREFIX-and-private-suffix-993355';
     vi.stubGlobal('window', { ...window, setInterval: vi.fn(() => 1), clearInterval: vi.fn() });

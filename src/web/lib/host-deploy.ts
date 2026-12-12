@@ -1,10 +1,8 @@
 /**
  * When the dashboard is served from a real hostname but the bundle still
- * bakes a localhost API/sync URL (CI forgot KEYSHIELD_API_URL / SYNC), route to
- * a public control plane. Defaults are OSS-friendly; override per deploy:
+ * bakes a localhost API URL, route to a public control plane.
  *
  * - KEYSHIELD_PUBLIC_API_BASE — FastAPI (default: public Railway URL in repo)
- * - KEYSHIELD_PUBLIC_SYNC_URL — CF worker for Path A sync (optional)
  */
 
 const _e = typeof process !== 'undefined' ? process.env : {};
@@ -77,8 +75,22 @@ export function redirectLocalViteToHostedDashboard(): boolean {
   return true;
 }
 
-/** Used only when `usePublicControlPlaneFallback` is true; leave empty if sync is not deployed. */
-export const PROD_SYNC_URL: string = (_e.KEYSHIELD_PUBLIC_SYNC_URL as string) || '';
+export function resolveVaultSyncUrl(hostname: string, ...configured: (string | undefined)[]): string | null {
+  const local = isLocalDevHostname(hostname);
+  for (const value of configured) {
+    if (!value?.trim()) continue;
+    try {
+      const url = new URL(value.trim());
+      if (url.protocol === 'https:' || (local && url.protocol === 'http:')) {
+        if (!local && isLocalDevHostname(url.hostname)) continue;
+        return value.trim().replace(/\/+$/, '');
+      }
+    } catch {
+      continue;
+    }
+  }
+  return local ? 'http://localhost:8787' : null;
+}
 
 /** Dashboard on the public net but bundle still points at localhost / a stale
  *  legacy host with no DNS → use PROD_* fallbacks. */

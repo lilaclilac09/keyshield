@@ -13,13 +13,14 @@ vi.mock('react', async (original) => ({
 }));
 
 import { DeviceVaultSection } from '../src/web/components/sections/DeviceVaultSection';
-import { getPasskeyTrust, registerPasskey, requestVaultUnlock } from '../src/web/lib/auth';
+import { getPasskeyTrust, passkeySignup, registerPasskey, requestVaultUnlock } from '../src/web/lib/auth';
 import { isVaultUnlocked, lockVault } from '../src/web/lib/vault-session';
 
 const email = 'synthetic-vault@example.test';
 const bytes = () => new Uint8Array(32).fill(7).buffer;
 let account: string;
 let verifyFails: boolean;
+let returnsPrf: boolean;
 let requests: Array<{ url: string; body: string }>;
 function storage() {
   const values = new Map<string, string>();
@@ -37,7 +38,7 @@ function find(node: any, predicate: (node: any) => boolean): any {
 function render() { hooks.index = 0; return DeviceVaultSection({}); }
 
 beforeEach(() => {
-  hooks.states = []; hooks.index = 0; account = email; verifyFails = false; requests = [];
+  hooks.states = []; hooks.index = 0; account = email; verifyFails = false; returnsPrf = true; requests = [];
   vi.stubGlobal('localStorage', storage());
   vi.stubGlobal('sessionStorage', storage());
   localStorage.setItem('ks_token', 'synthetic-session');
@@ -51,7 +52,7 @@ beforeEach(() => {
     create: vi.fn(async () => ({
       id: 'synthetic-credential', rawId: bytes(), type: 'public-key',
       response: { attestationObject: bytes(), clientDataJSON: bytes() },
-      getClientExtensionResults: () => ({ prf: { results: { first: bytes() } } }),
+      getClientExtensionResults: () => returnsPrf ? { prf: { results: { first: bytes() } } } : ({}),
     })),
     get: vi.fn(async () => ({
       id: 'synthetic-credential', rawId: bytes(), type: 'public-key',
@@ -61,13 +62,15 @@ beforeEach(() => {
   } });
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input); requests.push({ url, body: String(init?.body || '') });
-    if (url.includes('/auth/passkey/register-options')) return Response.json({
+    if (url.includes('/auth/passkey/register-options') || url.endsWith('/auth/passkey/signup-options')) return Response.json({
+      ksUserId: account,
       challenge: 'c3ludGhldGlj', user: { id: btoa(account), name: account, displayName: 'Device Vault' },
       rp: { id: 'localhost', name: 'Synthetic' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
     });
     if (url.includes('/auth/passkey/register-verify')) return verifyFails
       ? Response.json({ detail: 'Synthetic registration rejected' }, { status: 400 })
       : Response.json({ credentialId: 'synthetic-credential', name: 'Device Vault' });
+    if (url.endsWith('/auth/passkey/signup-verify')) return Response.json({ token: 'synthetic-session', userId: account });
     if (url.includes('/auth/passkey/auth-options')) {
       if (new URL(url).searchParams.get('user_id') !== account) return Response.json({ error: 'wrong account' }, { status: 404 });
       return Response.json({ challenge: 'c3ludGhldGlj', allowCredentials: [{ id: 'c3ludGhldGlj', type: 'public-key' }] });
@@ -83,6 +86,34 @@ beforeEach(() => {
 afterEach(() => { lockVault(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Device Vault enrollment identity', () => {
+  it('creates and enrolls a PRF-enabled signup credential before vault unlock', async () => {
+    account = 'pk_synthetic-user';
+    await expect(passkeySignup()).resolves.toEqual({ token: 'synthetic-session', userId: account });
+    expect(navigator.credentials.create).toHaveBeenCalledWith({
+      publicKey: expect.objectContaining({ extensions: { prf: { eval: { first: expect.any(ArrayBuffer) } } } }),
+    });
+    const signup = requests.findIndex(({ url }) => url.endsWith('/auth/passkey/signup-verify'));
+    const worker = requests.findIndex(({ url }) => url.endsWith('/auth/register'));
+    expect(signup).toBeGreaterThanOrEqual(0);
+    expect(worker).toBeGreaterThan(signup);
+    expect(JSON.parse(requests[worker].body)).toMatchObject({
+      expectedChallenge: 'c3ludGhldGlj',
+      attestation: { id: 'synthetic-credential', clientExtensionResults: { prf: { enabled: true } } },
+    });
+    const button = find(render(), (node) => node.type === 'button' && JSON.stringify(node.props.children).includes('Unlock vault'));
+    await button.props.onClick();
+    expect(isVaultUnlocked()).toBe(true);
+  });
+  it('offers enrollment rather than unlock when the signup credential has no PRF output', async () => {
+    account = 'pk_synthetic-user';
+    returnsPrf = false;
+    await expect(passkeySignup()).resolves.toMatchObject({ userId: account });
+    expect(getPasskeyTrust()?.userId).toBe(account);
+    expect(requests.some(({ url }) => url.endsWith('/auth/register'))).toBe(false);
+    const tree = JSON.stringify(render());
+    expect(tree).toContain('Enroll passkey');
+    expect(tree).not.toContain('Unlock vault');
+  });
   it.each([null, email])('enrolls and unlocks the server email identity with local wallet=%s', async (wallet) => {
     if (wallet) localStorage.setItem('ks_wallet', wallet);
     const button = find(render(), (node) => node.type === 'button' && JSON.stringify(node.props.children).includes('Enroll passkey'));
