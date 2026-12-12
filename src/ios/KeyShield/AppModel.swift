@@ -313,7 +313,7 @@ final class AppModel: ObservableObject {
             activityURL = url
         }
     }
-    func pullSync(baseURL: String, vaultId: String, token: String, syncKey: Data? = nil) async {
+    func pullSync(baseURL: String, vaultId: String, token: String, passphrase: String = "", syncKey: Data? = nil) async {
         guard unlocked, !lock.isLocked else {
             syncStatus = VaultSyncError.locked.userMessage
             return
@@ -324,7 +324,12 @@ final class AppModel: ObservableObject {
         let previousCipher = sync.confirmedCipher
         do {
             let localKey = try vault.vaultKey()
-            let key = syncKey ?? localKey
+            let key: Data
+            if let syncKey {
+                key = syncKey
+            } else {
+                key = try VaultSyncCrypto.deriveSyncKey(passphrase: passphrase, vaultId: vaultId)
+            }
             let remote = try await sync.pull(baseURL: baseURL, vaultId: vaultId, token: token)
             if let remote {
                 let records = try VaultSyncCrypto.decrypt(remote, syncKey: key, localKey: localKey, now: clock.now)
@@ -346,7 +351,7 @@ final class AppModel: ObservableObject {
             syncStatus = VaultSyncError.invalidCipher.userMessage
         }
     }
-    func pushSync(baseURL: String, vaultId: String, token: String, syncKey: Data? = nil) async {
+    func pushSync(baseURL: String, vaultId: String, token: String, passphrase: String = "", syncKey: Data? = nil) async {
         guard unlocked, !lock.isLocked else {
             syncStatus = VaultSyncError.locked.userMessage
             return
@@ -355,7 +360,12 @@ final class AppModel: ObservableObject {
         defer { syncInFlight = false }
         do {
             let localKey = try vault.vaultKey()
-            let key = syncKey ?? localKey
+            let key: Data
+            if let syncKey {
+                key = syncKey
+            } else {
+                key = try VaultSyncCrypto.deriveSyncKey(passphrase: passphrase, vaultId: vaultId)
+            }
             let records = try vault.records()
             let nowMs = Int64(clock.now.timeIntervalSince1970 * 1000)
             let cipher = try VaultSyncCrypto.encrypt(records: records, localKey: localKey, syncKey: key, updatedAt: nowMs)

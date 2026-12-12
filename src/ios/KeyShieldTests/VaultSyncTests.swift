@@ -75,6 +75,20 @@ final class VaultSyncTests: XCTestCase {
         XCTAssertEqual(restoredValue, syntheticOpenAI + "2")
     }
 
+    func testCrossDevicePassphraseSyncUsesDistinctLocalKeys() throws {
+        let store = try makeVault()
+        _ = try store.save(label: "Cross-Device Test", value: syntheticOpenAI)
+        let records = try store.records()
+        let sharedKeyA = try VaultSyncCrypto.deriveSyncKey(passphrase: "shared-test-passphrase", vaultId: "vault-cross-device")
+        let sharedKeyB = try VaultSyncCrypto.deriveSyncKey(passphrase: "shared-test-passphrase", vaultId: "vault-cross-device")
+        let deviceBLocalKey = Data(repeating: 0x99, count: 32)
+        let cipher = try VaultSyncCrypto.encrypt(records: records, localKey: localKey, syncKey: sharedKeyA, updatedAt: 2000)
+        let decrypted = try VaultSyncCrypto.decrypt(cipher, syncKey: sharedKeyB, localKey: deviceBLocalKey)
+        XCTAssertEqual(decrypted.count, 1)
+        let restored = String(data: try Cipher.open(decrypted[0].ciphertext, key: deviceBLocalKey), encoding: .utf8)
+        XCTAssertEqual(restored, syntheticOpenAI)
+    }
+
     func testUnknownRevisionFailsClosedWithZeroRequests() async throws {
         let transport = MockSyncTransport()
         let client = VaultSyncClient(transport: transport, nowMs: { 500 })

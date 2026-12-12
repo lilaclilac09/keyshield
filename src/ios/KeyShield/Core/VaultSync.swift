@@ -189,6 +189,19 @@ enum VaultSyncCrypto {
         return derived.withUnsafeBytes { Data($0) }.map { String(format: "%02x", $0) }.joined()
     }
 
+    static func deriveSyncKey(passphrase: String, vaultId: String) throws -> Data {
+        guard !passphrase.isEmpty, !vaultId.isEmpty else {
+            throw VaultSyncError.invalidCipher
+        }
+        let derived = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(passphrase.utf8)),
+            salt: Data(vaultId.utf8),
+            info: infoMaster,
+            outputByteCount: 32
+        )
+        return derived.withUnsafeBytes { Data($0) }
+    }
+
     static func base64URLEncode(_ data: Data) -> String {
         data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")

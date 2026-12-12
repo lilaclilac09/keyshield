@@ -248,6 +248,7 @@ struct VaultSyncView: View {
     @State private var baseURL = "https://sync.ks.aileena.xyz"
     @State private var vaultId = ""
     @State private var token = ""
+    @State private var passphrase = ""
 
     private var revisionLabel: String {
         switch model.syncRevision {
@@ -274,8 +275,12 @@ struct VaultSyncView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("sync.token")
+                    SecureField("Sync passphrase (same on all devices)", text: $passphrase)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("sync.passphrase")
                 } footer: {
-                    Text("Ciphertext only (AES-GCM). Token is kept in memory for this unlocked session only.")
+                    Text("Ciphertext only (AES-GCM). Token and passphrase stay in memory for this unlocked session only.")
                 }
                 Section("Status") {
                     LabeledContent("Server revision", value: revisionLabel)
@@ -288,14 +293,14 @@ struct VaultSyncView: View {
                 }
                 Section {
                     Button("Pull from sync") {
-                        Task { await model.pullSync(baseURL: baseURL, vaultId: vaultId, token: token) }
+                        Task { await model.pullSync(baseURL: baseURL, vaultId: vaultId, token: token, passphrase: passphrase) }
                     }
-                    .disabled(model.syncInFlight || vaultId.isEmpty || token.isEmpty)
+                    .disabled(model.syncInFlight || vaultId.isEmpty || token.isEmpty || passphrase.isEmpty)
                     .accessibilityIdentifier("sync.pull")
                     Button("Push encrypted vault") {
-                        Task { await model.pushSync(baseURL: baseURL, vaultId: vaultId, token: token) }
+                        Task { await model.pushSync(baseURL: baseURL, vaultId: vaultId, token: token, passphrase: passphrase) }
                     }
-                    .disabled(model.syncInFlight || model.syncRevision == .unknown || vaultId.isEmpty || token.isEmpty)
+                    .disabled(model.syncInFlight || model.syncRevision == .unknown || vaultId.isEmpty || token.isEmpty || passphrase.isEmpty)
                     .accessibilityIdentifier("sync.push")
                 }
             }
@@ -303,10 +308,10 @@ struct VaultSyncView: View {
             .toolbar {
                 KeyboardToolbar()
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { token = ""; dismiss() }.accessibilityIdentifier("sync.close")
+                    Button("Close") { token = ""; passphrase = ""; dismiss() }.accessibilityIdentifier("sync.close")
                 }
             }
         }
-        .onDisappear { token = "" }
+        .onDisappear { token = ""; passphrase = "" }
     }
 }
