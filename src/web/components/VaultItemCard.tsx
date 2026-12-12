@@ -80,7 +80,7 @@ export const VaultItemCard: React.FC<Props> = ({ item, onDelete, onDecrypt }) =>
 
   return (
     <div className="group rounded-xl border border-[#243365]/50 bg-[#131c39] hover:border-[#2e4585] transition-colors p-4">
-      <div className="flex items-start justify-between gap-3 mb-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
         <div className="flex items-center gap-2 min-w-0">
           <div className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${TYPE_BG[item.type]}`}>{TYPE_ICON[item.type]}</div>
           <div className="min-w-0">
@@ -111,7 +111,7 @@ export const VaultItemCard: React.FC<Props> = ({ item, onDelete, onDecrypt }) =>
           <div className="mb-2">
             <div className="flex items-center justify-between mb-1"><span className="text-[10px] text-[#5e6a91] uppercase tracking-wider">Raw API key</span>{timeLeft > 0 && <span className="text-[10px] text-white font-mono">hides in {timeLeft}s</span>}</div>
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#0e1631] border border-[#243365]">
-              <code className={`flex-1 text-[12px] font-mono break-all ${isRevealed ? 'text-emerald-300 select-all' : 'text-[#5e6a91]'}`}>{isDecrypting ? '\u2026decrypting' : isRevealed ? rawValue : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}</code>
+              <code className={`flex-1 min-w-0 text-[12px] font-mono break-all ${isRevealed ? 'text-emerald-300 select-all' : 'text-[#5e6a91]'}`}>{isDecrypting ? '\u2026decrypting' : isRevealed ? rawValue : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}</code>
               <button onClick={handleReveal} disabled={isDecrypting} className="shrink-0 text-[#8a96c2] hover:text-white transition-colors" title={isRevealed ? 'Hide' : 'Reveal'}>
                 {isDecrypting ? <span className="animate-spin">&#x25cb;</span> : isRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
               </button>

@@ -297,6 +297,8 @@ export async function getCfChallenge(prfOutput: ArrayBuffer): Promise<string> {
   return getCfChallengeForVaultId(vaultId);
 }
 
+export class VaultNotRegisteredError extends Error {}
+
 export async function getCfChallengeForVaultId(vaultId: string): Promise<string> {
   const syncUrl = requireVaultSyncUrl();
   let res: Response;
@@ -314,13 +316,11 @@ export async function getCfChallengeForVaultId(vaultId: string): Promise<string>
     invalidateApprovalSnapshot();
     const err = await res.json().catch(() => ({ error: `challenge failed (${res.status})` }));
     const msg = (err as { error?: string }).error ?? `challenge failed (${res.status})`;
-    const unregistered = res.status === 404 && /vault not registered/i.test(msg);
-    if (unregistered) clearCachedVaultId();
-    throw new Error(
-      unregistered
-        ? `${msg} — stale browser cache cleared. Enroll passkey again (local wrangler resets wipe vault rows).`
-        : msg,
-    );
+    if (res.status === 404 && msg === 'vault not registered') {
+      if (getCachedVaultId() === vaultId) clearCachedVaultId();
+      throw new VaultNotRegisteredError(msg);
+    }
+    throw new Error(msg);
   }
   const { challenge } = await res.json() as { challenge: string };
   return challenge;

@@ -20,6 +20,7 @@ import {
   getDecryptedKey,
   invalidateApprovalSnapshot,
   requireVaultSyncUrl,
+  VaultNotRegisteredError,
 } from './vault-session';
 import { clearExtensionVaultKey, syncExtensionVaultKey } from './vault-key';
 import {
@@ -101,11 +102,41 @@ export class PasskeyAlreadyEnrolledError extends Error {
   }
 }
 
+export class PasskeySeatLimitError extends Error {}
+
 const TOKEN_KEY = 'ks_token';
 const WALLET_KEY = 'ks_wallet';
 const PASSKEY_USER = 'ks_passkey_user';
 const PASSKEY_PP = 'ks_passkey_pp';
 const PASSKEY_VAULT_SETUP_USER = 'ks_passkey_vault_setup_user';
+const PENDING_VAULT_ENROLLMENT = 'ks_pending_vault_enrollment:';
+
+interface PendingVaultEnrollment {
+  attestation: {
+    id: string;
+    rawId: string;
+    type: string;
+    response: { attestationObject: string; clientDataJSON: string };
+  };
+  challenge: string;
+}
+
+function pendingVaultEnrollment(userId: string): PendingVaultEnrollment | null {
+  try {
+    const raw = localStorage.getItem(PENDING_VAULT_ENROLLMENT + userId);
+    return raw ? JSON.parse(raw) as PendingVaultEnrollment : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPendingVaultEnrollment(userId: string, enrollment: PendingVaultEnrollment): void {
+  try { localStorage.setItem(PENDING_VAULT_ENROLLMENT + userId, JSON.stringify(enrollment)); } catch { /* storage unavailable */ }
+}
+
+function clearPendingVaultEnrollment(userId: string): void {
+  localStorage.removeItem(PENDING_VAULT_ENROLLMENT + userId);
+}
 
 // ── Token management ──────────────────────────────────────────────────────
 
@@ -838,7 +869,11 @@ export async function passkeySignup(name = 'Passkey'): Promise<{ token: string; 
   }
   localStorage.setItem(PASSKEY_USER, out.userId);
   const ext = credential.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
+  if (ext.prf?.results?.first) {
+    rememberPendingVaultEnrollment(out.userId, { attestation, challenge });
+  }
   const setup = await enrollPasskeyVault(ext.prf?.results?.first, attestation, challenge);
+  if (setup.vaultEnrolled) clearPendingVaultEnrollment(out.userId);
   if (!setup.vaultEnrolled) localStorage.setItem(PASSKEY_VAULT_SETUP_USER, out.userId);
   return { token: out.token, userId: out.userId };
 }
@@ -847,12 +882,15 @@ export function needsVaultPasskeyEnrollment(userId: string): boolean {
   return localStorage.getItem(PASSKEY_VAULT_SETUP_USER) === userId;
 }
 
-function vaultPasskeyPrfError(userId: string, canRetryUnlock: boolean): Error {
-  if (canRetryUnlock) {
-    return new Error('This passkey did not return a vault key. Try unlocking again with the passkey enrolled for Device Vault.');
-  }
-  localStorage.setItem(PASSKEY_VAULT_SETUP_USER, userId);
-  return new Error('This passkey did not return a vault key. Enroll a PRF-capable passkey to use Device Vault.');
+export class VaultPasskeySetupError extends Error {}
+
+function vaultPasskeyPrfError(canRetryUnlock: boolean): Error {
+  const message = 'This passkey did not return a vault key. Try the passkey you used for Device Vault.';
+  return canRetryUnlock ? new Error(message) : new VaultPasskeySetupError(message + ' If you haven’t set up Device Vault, enroll a compatible passkey.');
+}
+
+export function hasPendingVaultEnrollment(userId: string): boolean {
+  return pendingVaultEnrollment(userId) !== null;
 }
 
 async function enrollPasskeyVault(prfOutput: ArrayBuffer | undefined, attestation: object, challenge: string) {
@@ -882,12 +920,10 @@ export async function registerPasskey(
     `/auth/passkey/register-options?device_level=${encodeURIComponent(deviceLevel)}`,
   );
   if (!optsRes.ok) {
-    const err = await optsRes.json().catch(() => ({ detail: 'Failed to get registration options' }));
-    throw new Error(
-      (err as { detail?: string; error?: string }).detail
-        ?? (err as { error?: string }).error
-        ?? 'Failed to get registration options',
-    );
+    const err = await optsRes.json().catch(() => ({}));
+    const message = readApiErrorMessage(err, 'Failed to get registration options');
+    if (optsRes.status === 402 && err.code === 'plan_limit') throw new PasskeySeatLimitError(message);
+    throw new Error(message);
   }
   const opts = await optsRes.json();
 
@@ -955,7 +991,11 @@ export async function registerPasskey(
   }
   setPasskeyTrust(opts.user.name, '');
 
+  if (ext?.prf?.results?.first) {
+    rememberPendingVaultEnrollment(opts.user.name, { attestation: credPayload, challenge: challengeB64url });
+  }
   const setup = await enrollPasskeyVault(ext?.prf?.results?.first, credPayload, challengeB64url);
+  if (setup.vaultEnrolled) clearPendingVaultEnrollment(opts.user.name);
   if (setup.vaultEnrolled && needsVaultPasskeyEnrollment(opts.user.name)) {
     localStorage.removeItem(PASSKEY_VAULT_SETUP_USER);
   }
@@ -971,11 +1011,15 @@ export async function registerPasskey(
  * sees one Face ID prompt per security domain: identity (Python session)
  * and vault (CF Worker JWT).
  */
-export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCount: number }> {
+export async function requestVaultUnlock(resumeEnrollment = false): Promise<{ vaultId: string; entryCount: number }> {
   requireVaultSyncUrl();
   const trust = getPasskeyTrust();
   if (!trust) throw new Error('No passkey registered on this device');
   const { userId } = trust;
+  const pending = pendingVaultEnrollment(userId);
+  if (resumeEnrollment && (!pending || getWalletAddress() !== userId)) {
+    throw new Error('No unfinished vault setup was found for this account on this browser.');
+  }
 
   // Reuse Python's options endpoint just to learn allowed credential IDs;
   // the challenge we'll use is the CF Worker's, so the assertion verifies
@@ -998,8 +1042,9 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
   const allowCreds = (opts.allowCredentials ?? []).map((c: { id: string }) => ({
     ...c, id: _b64urlToBuffer(c.id),
   }));
-  const unlockAndClearEnrollment = async (prfOutput: ArrayBuffer, assertion: unknown) => {
+  const unlockAndClearEnrollment = async (prfOutput: ArrayBuffer, assertion: { id: string }) => {
     const result = await unlockVault(prfOutput, assertion);
+    if (pending && assertion.id === pending.attestation.id) clearPendingVaultEnrollment(userId);
     if (needsVaultPasskeyEnrollment(userId)) localStorage.removeItem(PASSKEY_VAULT_SETUP_USER);
     return result;
   };
@@ -1012,18 +1057,26 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
   // ceremony to derive vaultId from PRF, then a second ceremony with the
   // CF-issued challenge. 2 Face ID prompts.
   const cached = getCachedVaultId();
-  if (cached) {
-    const cfChallenge = await getCfChallengeForVaultId(cached);
+  let cachedChallenge: string | undefined;
+  if (cached && !resumeEnrollment) {
+    try {
+      cachedChallenge = await getCfChallengeForVaultId(cached);
+    } catch (err) {
+      if (!(err instanceof VaultNotRegisteredError)) throw err;
+    }
+  }
+  if (cachedChallenge) {
     const realOpts = {
       ...opts,
-      challenge: _b64urlToBuffer(cfChallenge),
+      challenge: _b64urlToBuffer(cachedChallenge),
       allowCredentials: allowCreds,
       extensions: { prf: { eval: { first: salt } } },
     };
     const credential = await navigator.credentials.get({ publicKey: realOpts }) as PublicKeyCredential;
+    if (!credential) throw new Error('Passkey authentication cancelled');
     const realExt = credential.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
     const prfOutput = realExt?.prf?.results?.first;
-    if (!prfOutput) throw vaultPasskeyPrfError(userId, true);
+    if (!prfOutput) throw vaultPasskeyPrfError(true);
     const resp = credential.response as AuthenticatorAssertionResponse;
     const assertion = {
       id: credential.id,
@@ -1040,25 +1093,42 @@ export async function requestVaultUnlock(): Promise<{ vaultId: string; entryCoun
   }
 
   // Probe ceremony — only runs once per device (until cache is cleared).
+  const eligible = resumeEnrollment && pending
+    ? allowCreds.filter((c: { id: ArrayBuffer }) => _bufferToB64url(c.id) === pending.attestation.rawId)
+    : allowCreds;
+  if (resumeEnrollment && !eligible.length) throw new Error('The passkey for this unfinished setup is no longer registered to your account.');
   const probeOpts = {
     ...opts,
     challenge: _b64urlToBuffer(opts.challenge),
-    allowCredentials: allowCreds,
+    allowCredentials: eligible,
     extensions: { prf: { eval: { first: salt } } },
   };
   const probe = await navigator.credentials.get({ publicKey: probeOpts }) as PublicKeyCredential;
+  if (!probe) throw new Error('Passkey authentication cancelled');
   const probeExt = probe.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
   const prfOutput = probeExt?.prf?.results?.first;
-  if (!prfOutput) throw vaultPasskeyPrfError(userId, allowCreds.length > 1);
+  if (!prfOutput) throw vaultPasskeyPrfError(resumeEnrollment);
 
-  const cfChallenge = await getCfChallenge(prfOutput);
+  let cfChallenge: string;
+  try {
+    cfChallenge = await getCfChallenge(prfOutput);
+  } catch (err) {
+    if (!(err instanceof VaultNotRegisteredError)) throw err;
+    if (!resumeEnrollment || !pending || probe.id !== pending.attestation.id
+      || _bufferToB64url(probe.rawId) !== pending.attestation.rawId) {
+      throw new VaultPasskeySetupError('No Device Vault was found for this passkey. Try another passkey or set up Device Vault.');
+    }
+    await enrollVault(prfOutput, { ...pending.attestation, clientExtensionResults: { prf: { enabled: true } } }, pending.challenge);
+    cfChallenge = await getCfChallenge(prfOutput);
+  }
   const realOpts = {
     ...opts,
     challenge: _b64urlToBuffer(cfChallenge),
-    allowCredentials: allowCreds,
+    allowCredentials: [{ type: 'public-key', id: probe.rawId }],
     extensions: { prf: { eval: { first: salt } } },
   };
   const credential = await navigator.credentials.get({ publicKey: realOpts }) as PublicKeyCredential;
+  if (!credential) throw new Error('Passkey authentication cancelled');
   const resp = credential.response as AuthenticatorAssertionResponse;
   const assertion = {
     id: credential.id,
@@ -1083,7 +1153,9 @@ export async function listPasskeys(): Promise<Array<{ id: string; name: string; 
 }
 
 export async function deletePasskey(credId: string): Promise<void> {
-  await apiFetch(`/auth/passkey/${encodeURIComponent(credId)}`, { method: 'DELETE' });
+  const userId = getWalletAddress();
+  const res = await apiFetch(`/auth/passkey/${encodeURIComponent(credId)}`, { method: 'DELETE' });
+  if (res.ok && userId && pendingVaultEnrollment(userId)?.attestation.id === credId) clearPendingVaultEnrollment(userId);
 }
 
 // ── Base64url helpers ─────────────────────────────────────────────────────

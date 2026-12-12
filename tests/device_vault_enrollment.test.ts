@@ -20,6 +20,9 @@ const email = 'synthetic-vault@example.test';
 const bytes = () => new Uint8Array(32).fill(7).buffer;
 let account: string;
 let verifyFails: boolean;
+let workerUnavailable: boolean;
+let vaultRegistered: boolean;
+let seatFull: boolean;
 let returnsPrf: boolean;
 let credentialIds: string[];
 let requests: Array<{ url: string; body: string }>;
@@ -40,7 +43,8 @@ function render() { hooks.index = 0; return DeviceVaultSection({}); }
 
 beforeEach(() => {
   hooks.states = []; hooks.index = 0; account = email; verifyFails = false; returnsPrf = true; requests = [];
-  credentialIds = ['c3ludGhldGlj'];
+  credentialIds = ['BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc'];
+  workerUnavailable = false; vaultRegistered = false; seatFull = false;
   vi.stubGlobal('localStorage', storage());
   vi.stubGlobal('sessionStorage', storage());
   localStorage.setItem('ks_token', 'synthetic-session');
@@ -64,6 +68,7 @@ beforeEach(() => {
   } });
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input); requests.push({ url, body: String(init?.body || '') });
+    if (seatFull && url.includes('/auth/passkey/register-options')) return Response.json({ code: 'plan_limit', detail: 'One seat' }, { status: 402 });
     if (url.includes('/auth/passkey/register-options') || url.endsWith('/auth/passkey/signup-options')) return Response.json({
       ksUserId: account,
       challenge: 'c3ludGhldGlj', user: { id: btoa(account), name: account, displayName: 'Device Vault' },
@@ -77,8 +82,14 @@ beforeEach(() => {
       if (new URL(url).searchParams.get('user_id') !== account) return Response.json({ error: 'wrong account' }, { status: 404 });
       return Response.json({ challenge: 'c3ludGhldGlj', allowCredentials: credentialIds.map(id => ({ id, type: 'public-key' })) });
     }
-    if (url.endsWith('/auth/register')) return Response.json({ ok: true });
-    if (url.endsWith('/auth/challenge')) return Response.json({ challenge: 'c3ludGhldGlj' });
+    if (url.endsWith('/auth/register')) {
+      if (workerUnavailable) return Response.json({ error: 'Synthetic outage' }, { status: 503 });
+      vaultRegistered = true;
+      return Response.json({ ok: true });
+    }
+    if (url.endsWith('/auth/challenge')) return vaultRegistered
+      ? Response.json({ challenge: 'c3ludGhldGlj' })
+      : Response.json({ error: 'vault not registered' }, { status: 404 });
     if (url.endsWith('/auth/exchange')) return Response.json({ token: 'synthetic-vault-token', expiresAt: Date.now() + 600000 });
     if (url.includes('/vault/')) return new Response(null, { status: 404 });
     if (url.endsWith('/manage/vault')) return Response.json([]);
@@ -126,13 +137,52 @@ describe('Device Vault enrollment identity', () => {
     returnsPrf = false;
     await button('Unlock vault').props.onClick();
     expect(JSON.stringify(render())).toContain('did not return a vault key');
-    expect(button('Enroll passkey')).toBeUndefined();
+    if (cached) expect(button('Enroll passkey')).toBeUndefined();
+    else expect(button('Enroll passkey')).toBeDefined();
 
     returnsPrf = true;
     await button('Unlock vault').props.onClick();
     expect(isVaultUnlocked()).toBe(true);
     button('Lock').props.onClick();
     expect(button('Unlock vault')).toBeDefined();
+  });
+  it('offers both actions after probing a sign-in-only account with multiple credentials', async () => {
+    localStorage.setItem('ks_passkey_user', email);
+    credentialIds.push('b3RoZXI');
+    returnsPrf = false;
+    const button = (label: string) => find(render(), node => node.type === 'button' && JSON.stringify(node.props.children).includes(label));
+    await button('Unlock vault').props.onClick();
+    expect(button('Unlock vault')).toBeDefined();
+    expect(button('Enroll passkey')).toBeDefined();
+  });
+  it('resumes deferred signup with the original credential and no second seat', async () => {
+    account = 'pk_synthetic-user';
+    workerUnavailable = true;
+    await passkeySignup();
+    localStorage.setItem('ks_wallet', account);
+    const pending = JSON.parse(localStorage.getItem('ks_pending_vault_enrollment:' + account)!);
+    expect(Object.keys(pending).sort()).toEqual(['attestation', 'challenge']);
+    expect(Object.keys(pending.attestation).sort()).toEqual(['id', 'rawId', 'response', 'type']);
+    workerUnavailable = false;
+    seatFull = true;
+    const button = find(render(), node => node.type === 'button' && node.props.children?.includes('Finish vault setup'));
+    await button.props.onClick();
+    expect(isVaultUnlocked()).toBe(true);
+    expect(navigator.credentials.create).toHaveBeenCalledTimes(1);
+    expect(requests.some(({ url }) => url.includes('/auth/passkey/register-options'))).toBe(false);
+    expect(localStorage.getItem('ks_pending_vault_enrollment:' + account)).toBeNull();
+  });
+  it('only offers unlock and explains a full seat without saved recovery material', async () => {
+    account = 'pk_synthetic-user';
+    returnsPrf = false;
+    await passkeySignup();
+    seatFull = true;
+    const button = (label: string) => find(render(), node => node.type === 'button' && JSON.stringify(node.props.children).includes(label));
+    await button('Enroll passkey').props.onClick();
+    expect(JSON.stringify(render())).toContain('no free personal passkey seat');
+    expect(button('Unlock vault')).toBeDefined();
+    expect(button('Enroll passkey')).toBeUndefined();
+    expect(navigator.credentials.create).toHaveBeenCalledTimes(1);
   });
   it.each([null, email])('enrolls and unlocks the server email identity with local wallet=%s', async (wallet) => {
     if (wallet) localStorage.setItem('ks_wallet', wallet);

@@ -86,7 +86,7 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
           <button
             type="button"
             onClick={() => { lockVault(); emitVaultChanged(); }}
-            className="h-8 px-3 rounded-lg border border-[#243365] text-[11px] uppercase tracking-wider text-[#a8b3d8] hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 transition-colors"
+            className="h-8 shrink-0 px-3 rounded-lg border border-[#243365] text-[11px] uppercase tracking-wider text-[#a8b3d8] hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 transition-colors"
           >
             <Lock size={12} /> Lock
           </button>
@@ -108,7 +108,7 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
         : (needsVault || !unlocked) && <DeviceVaultConsent onUnlock={onUnlock} />}
     </div>
     <div data-testid="vault-saved-apis" className="rounded-xl border border-[#243365] bg-[#0e1631] p-4 space-y-3">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <p className="text-[28px] font-bold tracking-tight text-white leading-none">
           {total === 1 ? '1 saved' : `${total} saved`}
         </p>
