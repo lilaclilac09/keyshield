@@ -1,4 +1,5 @@
 import Foundation
+import CommonCrypto
 import CryptoKit
 
 struct VaultCipher: Codable, Equatable {
@@ -193,13 +194,27 @@ enum VaultSyncCrypto {
         guard !passphrase.isEmpty, !vaultId.isEmpty else {
             throw VaultSyncError.invalidCipher
         }
-        let derived = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: Data(passphrase.utf8)),
-            salt: Data(vaultId.utf8),
-            info: infoMaster,
-            outputByteCount: 32
-        )
-        return derived.withUnsafeBytes { Data($0) }
+        let password = Array(passphrase.utf8)
+        var salt = Data("ks-sync-passphrase-v1:".utf8)
+        salt.append(Data(vaultId.utf8))
+        var output = [UInt8](repeating: 0, count: 32)
+        let status = password.withUnsafeBytes { p in
+            salt.withUnsafeBytes { s in
+                CCKeyDerivationPBKDF(
+                    CCPBKDFAlgorithm(kCCPBKDF2),
+                    p.baseAddress!.assumingMemoryBound(to: Int8.self),
+                    password.count,
+                    s.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                    salt.count,
+                    CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                    600_000,
+                    &output,
+                    32
+                )
+            }
+        }
+        guard status == kCCSuccess else { throw VaultSyncError.invalidCipher }
+        return Data(output)
     }
 
     static func base64URLEncode(_ data: Data) -> String {
