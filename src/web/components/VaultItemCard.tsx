@@ -30,6 +30,7 @@ export const VaultItemCard: React.FC<Props> = ({ item, onDelete, onDecrypt }) =>
   const [timeLeft, setTimeLeft] = useState(0);
   const [keyCopied, setKeyCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
   const REVEAL_DURATION = getPrefs().revealDurationSec;
 
   const startTimer = () => {
@@ -44,15 +45,17 @@ export const VaultItemCard: React.FC<Props> = ({ item, onDelete, onDecrypt }) =>
     setIsDecrypting(true); setDecryptErr('');
     try {
       const v = String(await onDecrypt(item.id) || '').trim();
+      if (unmountedRef.current) return;
       if (!v) { setDecryptErr('Save the API key again'); return; }
       setRawValue(v); setIsRevealed(true); startTimer();
     }
     catch (e) {
+      if (unmountedRef.current) return;
       const detail = e instanceof Error ? e.message : 'Decrypt failed';
       setDecryptErr(detail);
       emitAppFeedback({ kind: 'error', title: 'Reveal failed', detail, source: 'unlock' });
     }
-    finally { setIsDecrypting(false); }
+    finally { if (!unmountedRef.current) setIsDecrypting(false); }
   };
   const copyToClipboard = (text: string, setCopied: (b: boolean) => void) => {
     void copyWithFeedback(text).then((ok) => {
@@ -61,7 +64,13 @@ export const VaultItemCard: React.FC<Props> = ({ item, onDelete, onDecrypt }) =>
       setTimeout(() => setCopied(false), 1500);
     });
   };
-  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
 
   // Typed as `any` because JSON.parse output cannot be statically guaranteed
   // to match a discriminated union; each `item.type === 'X'` branch below

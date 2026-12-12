@@ -189,7 +189,7 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
         )}
       </div>
     ) : (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div key={unlocked ? 'unlocked' : 'locked'} className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {items.map(item => <VaultItemCard key={item.id} item={item} onDelete={onDelete} onDecrypt={onDecrypt} />)}
       </div>
     )}
