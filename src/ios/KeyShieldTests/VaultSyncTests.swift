@@ -60,16 +60,19 @@ final class VaultSyncTests: XCTestCase {
 
     func testEncryptDecryptRoundTripAndSyntheticGuard() throws {
         let store = try makeVault()
-        _ = try store.save(label: "OpenAI Test", value: syntheticOpenAI)
+        let saved = try store.save(label: "OpenAI Test", value: syntheticOpenAI)
+        _ = try store.rotate(id: saved.id, value: syntheticOpenAI + "2")
         let records = try store.records()
+        XCTAssertEqual(records[0].metadata.version, 2)
         let cipher = try VaultSyncCrypto.encrypt(records: records, localKey: localKey, syncKey: syncKey, updatedAt: 1000)
         XCTAssertEqual(cipher.version, 1)
         XCTAssertEqual(cipher.updatedAt, 1000)
         let decrypted = try VaultSyncCrypto.decrypt(cipher, syncKey: syncKey, localKey: localKey)
         XCTAssertEqual(decrypted.count, 1)
         XCTAssertEqual(decrypted[0].metadata.label, "OpenAI Test")
+        XCTAssertEqual(decrypted[0].metadata.version, 2)
         let restoredValue = String(data: try Cipher.open(decrypted[0].ciphertext, key: localKey), encoding: .utf8)
-        XCTAssertEqual(restoredValue, syntheticOpenAI)
+        XCTAssertEqual(restoredValue, syntheticOpenAI + "2")
     }
 
     func testUnknownRevisionFailsClosedWithZeroRequests() async throws {

@@ -15,6 +15,7 @@ struct SyncPlaintextEntry: Codable, Equatable {
     var name: String?
     var expiresAt: String?
     var domain: String?
+    var version: Int? = nil
 }
 
 struct SyncVaultPayload: Codable, Equatable {
@@ -241,7 +242,8 @@ enum VaultSyncCrypto {
                 addedAt: Int64(record.metadata.createdAt.timeIntervalSince1970 * 1000),
                 name: record.metadata.label,
                 expiresAt: nil,
-                domain: nil
+                domain: nil,
+                version: record.metadata.version
             )
         }
         let payload = SyncVaultPayload(entries: entries, updatedAt: updatedAt)
@@ -301,7 +303,7 @@ enum VaultSyncCrypto {
                 id: id,
                 label: label,
                 provider: item.upstream.isEmpty ? detected.provider : item.upstream,
-                version: 1,
+                version: max(1, item.version ?? 1),
                 createdAt: createdAt,
                 updatedAt: now,
                 fingerprint: fingerprint
