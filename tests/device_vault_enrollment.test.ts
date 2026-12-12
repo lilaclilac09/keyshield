@@ -24,6 +24,7 @@ let workerUnavailable: boolean;
 let vaultRegistered: boolean;
 let seatFull: boolean;
 let returnsPrf: boolean;
+let signupPrf: { enabled: boolean } | undefined;
 let credentialIds: string[];
 let requests: Array<{ url: string; body: string }>;
 function storage() {
@@ -43,6 +44,7 @@ function render() { hooks.index = 0; return DeviceVaultSection({}); }
 
 beforeEach(() => {
   hooks.states = []; hooks.index = 0; account = email; verifyFails = false; returnsPrf = true; requests = [];
+  signupPrf = undefined;
   credentialIds = ['BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc'];
   workerUnavailable = false; vaultRegistered = false; seatFull = false;
   vi.stubGlobal('localStorage', storage());
@@ -58,7 +60,7 @@ beforeEach(() => {
     create: vi.fn(async () => ({
       id: 'synthetic-credential', rawId: bytes(), type: 'public-key',
       response: { attestationObject: bytes(), clientDataJSON: bytes() },
-      getClientExtensionResults: () => returnsPrf ? { prf: { results: { first: bytes() } } } : ({}),
+      getClientExtensionResults: () => signupPrf ? { prf: signupPrf } : returnsPrf ? { prf: { results: { first: bytes() } } } : ({}),
     })),
     get: vi.fn(async () => ({
       id: 'synthetic-credential', rawId: bytes(), type: 'public-key',
@@ -117,15 +119,32 @@ describe('Device Vault enrollment identity', () => {
     await button.props.onClick();
     expect(isVaultUnlocked()).toBe(true);
   });
-  it('offers enrollment rather than unlock when the signup credential has no PRF output', async () => {
+  it.each([true, false])('finishes vault setup on the signup credential when create has no PRF output (enabled flag: %s)', async (enabled) => {
     account = 'pk_synthetic-user';
     returnsPrf = false;
+    if (enabled) signupPrf = { enabled: true };
     await expect(passkeySignup()).resolves.toMatchObject({ userId: account });
+    localStorage.setItem('ks_wallet', account);
     expect(getPasskeyTrust()?.userId).toBe(account);
     expect(requests.some(({ url }) => url.endsWith('/auth/register'))).toBe(false);
     const tree = JSON.stringify(render());
-    expect(tree).toContain('Enroll passkey');
+    expect(tree).toContain('Finish vault setup');
     expect(tree).not.toContain('Unlock vault');
+
+    returnsPrf = true;
+    seatFull = true;
+    credentialIds.push('b3RoZXI');
+    const button = find(render(), node => node.type === 'button' && node.props.children?.includes('Finish vault setup'));
+    await button.props.onClick();
+    expect(navigator.credentials.get).toHaveBeenNthCalledWith(1, {
+      publicKey: expect.objectContaining({
+        allowCredentials: [{ type: 'public-key', id: bytes() }],
+        extensions: { prf: { eval: { first: expect.any(ArrayBuffer) } } },
+      }),
+    });
+    expect(isVaultUnlocked()).toBe(true);
+    expect(navigator.credentials.create).toHaveBeenCalledTimes(1);
+    expect(requests.some(({ url }) => url.includes('/auth/passkey/register-options'))).toBe(false);
   });
   it.each([true, false])('keeps unlock available after choosing a non-PRF passkey on a multi-passkey account (cached vault: %s)', async (cached) => {
     account = 'pk_synthetic-user';
@@ -176,6 +195,7 @@ describe('Device Vault enrollment identity', () => {
     account = 'pk_synthetic-user';
     returnsPrf = false;
     await passkeySignup();
+    localStorage.removeItem('ks_pending_vault_enrollment:' + account);
     seatFull = true;
     const button = (label: string) => find(render(), node => node.type === 'button' && JSON.stringify(node.props.children).includes(label));
     await button('Enroll passkey').props.onClick();

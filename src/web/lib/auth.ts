@@ -868,10 +868,8 @@ export async function passkeySignup(name = 'Passkey'): Promise<{ token: string; 
     clearCachedVaultId();
   }
   localStorage.setItem(PASSKEY_USER, out.userId);
+  rememberPendingVaultEnrollment(out.userId, { attestation, challenge });
   const ext = credential.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
-  if (ext.prf?.results?.first) {
-    rememberPendingVaultEnrollment(out.userId, { attestation, challenge });
-  }
   const setup = await enrollPasskeyVault(ext.prf?.results?.first, attestation, challenge);
   if (setup.vaultEnrolled) clearPendingVaultEnrollment(out.userId);
   if (!setup.vaultEnrolled) localStorage.setItem(PASSKEY_VAULT_SETUP_USER, out.userId);
