@@ -16,14 +16,18 @@
  * settle attempt row is stored.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { assert, expect } from "chai";
 import { describe, it } from "vitest";
 
-const PYTHON = process.env.KS_PYTHON ?? "/workspace/.venv/bin/python";
-const ROOT = "/workspace";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PYTHON =
+  process.env.KS_PYTHON ??
+  [join(ROOT, ".venv/bin/python"), "/workspace/.venv/bin/python"].find((p) => existsSync(p)) ??
+  "python3";
 
 const DRIVER = String.raw`
 import json, os, sys, threading
