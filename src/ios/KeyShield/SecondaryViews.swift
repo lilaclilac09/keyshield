@@ -261,7 +261,7 @@ struct VaultSyncView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Encrypted sync endpoint") {
+                Section {
                     TextField("Sync worker URL", text: $baseURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -279,6 +279,8 @@ struct VaultSyncView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("sync.passphrase")
+                } header: {
+                    Text("Encrypted sync endpoint")
                 } footer: {
                     Text("Ciphertext only (AES-GCM). Token and passphrase stay in memory for this unlocked session only.")
                 }
