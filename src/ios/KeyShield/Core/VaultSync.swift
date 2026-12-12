@@ -42,6 +42,7 @@ enum VaultSyncError: Error, Equatable {
     case locked
     case invalidEndpoint
     case invalidCipher
+    case passphraseMismatch
     case unknownRevision
     case unauthorized
     case conflict(operation: String)
@@ -57,6 +58,8 @@ enum VaultSyncError: Error, Equatable {
             return "Sync URL must use HTTPS (or localhost for local testing)."
         case .invalidCipher:
             return "Remote vault payload is invalid or contains unsupported entries. Local vault unchanged."
+        case .passphraseMismatch:
+            return "Sync passphrase does not match the remote vault. Nothing was overwritten."
         case .unknownRevision:
             return "Refresh and unlock before syncing: the server revision is unknown."
         case .unauthorized:

@@ -399,6 +399,13 @@ final class AppModel: ObservableObject {
             } else {
                 key = try VaultSyncCrypto.deriveSyncKey(passphrase: passphrase, vaultId: vaultId)
             }
+            if let confirmed = sync.confirmedCipher {
+                do {
+                    _ = try VaultSyncCrypto.decrypt(confirmed, syncKey: key, localKey: localKey, now: clock.now)
+                } catch {
+                    throw VaultSyncError.passphraseMismatch
+                }
+            }
             let records = try vault.records()
             let nowMs = Int64(clock.now.timeIntervalSince1970 * 1000)
             let cipher = try VaultSyncCrypto.encrypt(records: records, localKey: localKey, syncKey: key, updatedAt: nowMs)
