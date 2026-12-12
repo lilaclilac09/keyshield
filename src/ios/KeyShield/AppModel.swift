@@ -320,22 +320,29 @@ final class AppModel: ObservableObject {
         }
         syncInFlight = true
         defer { syncInFlight = false }
+        let previousRevision = sync.confirmedRevision
+        let previousCipher = sync.confirmedCipher
         do {
             let localKey = try vault.vaultKey()
             let key = syncKey ?? localKey
             let remote = try await sync.pull(baseURL: baseURL, vaultId: vaultId, token: token)
-            syncRevision = sync.confirmedRevision
             if let remote {
                 let records = try VaultSyncCrypto.decrypt(remote, syncKey: key, localKey: localKey, now: clock.now)
                 try vault.commit(records)
+                syncRevision = sync.confirmedRevision
                 revealed.removeAll(); revealExpiry.removeAll(); revokeAll(); refresh()
                 syncStatus = "Pulled \(records.count) encrypted \(records.count == 1 ? "entry" : "entries") (revision \(remote.updatedAt))."
             } else {
+                syncRevision = sync.confirmedRevision
                 syncStatus = "Remote vault is empty. Ready to push."
             }
         } catch let err as VaultSyncError {
+            sync.restore(revision: previousRevision, cipher: previousCipher)
+            syncRevision = sync.confirmedRevision
             syncStatus = err.userMessage
         } catch {
+            sync.restore(revision: previousRevision, cipher: previousCipher)
+            syncRevision = sync.confirmedRevision
             syncStatus = VaultSyncError.invalidCipher.userMessage
         }
     }

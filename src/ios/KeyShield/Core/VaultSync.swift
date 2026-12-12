@@ -334,6 +334,11 @@ final class VaultSyncClient {
         confirmedCipher = nil
     }
 
+    func restore(revision: VaultSyncRevision, cipher: VaultCipher?) {
+        confirmedRevision = revision
+        confirmedCipher = cipher
+    }
+
     private func endpointURL(baseURL: String, vaultId: String) throws -> URL {
         let base = try VaultSyncEndpointPolicy.validateBaseURL(baseURL)
         guard !vaultId.isEmpty,
