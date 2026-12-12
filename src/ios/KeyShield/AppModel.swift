@@ -67,6 +67,7 @@ final class AppModel: ObservableObject {
     @Published var syncRevision: VaultSyncRevision = .unknown
     @Published var syncStatus: String?
     @Published var syncInFlight = false
+    @Published var pendingSyncPull: PendingSyncPull?
     #if SIMULATOR_APPROVAL_DEMO && targetEnvironment(simulator)
     @Published private(set) var simulatorDemo: SimulatorApprovalDemo?
     #endif
@@ -146,7 +147,7 @@ final class AppModel: ObservableObject {
         approval = nil; revealed.removeAll(); revealExpiry.removeAll()
         entries = []; events = []; clipboardExpires = nil
         backupURL = nil; activityURL = nil
-        sync.reset(); syncRevision = .unknown; syncStatus = nil; syncInFlight = false
+        sync.reset(); syncRevision = .unknown; syncStatus = nil; syncInFlight = false; pendingSyncPull = nil
         unlocked = false; error = nil
         notice = expired ? "Your session expired. Unlock to continue." : "Your vault is locked."
     }
@@ -313,12 +314,13 @@ final class AppModel: ObservableObject {
             activityURL = url
         }
     }
-    func pullSync(baseURL: String, vaultId: String, token: String, passphrase: String = "", syncKey: Data? = nil) async {
+    func pullSync(baseURL: String, vaultId: String, token: String, passphrase: String = "", syncKey: Data? = nil, replaceLocal: Bool = false) async {
         guard unlocked, !lock.isLocked else {
             syncStatus = VaultSyncError.locked.userMessage
             return
         }
         syncInFlight = true
+        pendingSyncPull = nil
         defer { syncInFlight = false }
         let previousRevision = sync.confirmedRevision
         let previousCipher = sync.confirmedCipher
@@ -333,6 +335,14 @@ final class AppModel: ObservableObject {
             let remote = try await sync.pull(baseURL: baseURL, vaultId: vaultId, token: token)
             if let remote {
                 let records = try VaultSyncCrypto.decrypt(remote, syncKey: key, localKey: localKey, now: clock.now)
+                let localRecords = try vault.records()
+                if !localRecords.isEmpty && !replaceLocal {
+                    sync.restore(revision: previousRevision, cipher: previousCipher)
+                    syncRevision = sync.confirmedRevision
+                    pendingSyncPull = PendingSyncPull(records: records, cipher: remote, localCount: localRecords.count)
+                    syncStatus = "Remote has \(records.count) \(records.count == 1 ? "entry" : "entries"). Confirm before replacing \(localRecords.count) local \(localRecords.count == 1 ? "entry" : "entries")."
+                    return
+                }
                 try vault.commit(records)
                 syncRevision = sync.confirmedRevision
                 revealed.removeAll(); revealExpiry.removeAll(); revokeAll(); refresh()
@@ -350,6 +360,29 @@ final class AppModel: ObservableObject {
             syncRevision = sync.confirmedRevision
             syncStatus = VaultSyncError.invalidCipher.userMessage
         }
+    }
+    func confirmPendingSyncPull() {
+        guard unlocked, !lock.isLocked else {
+            pendingSyncPull = nil
+            syncStatus = VaultSyncError.locked.userMessage
+            return
+        }
+        guard let pending = pendingSyncPull else { return }
+        pendingSyncPull = nil
+        do {
+            try vault.commit(pending.records)
+            sync.restore(revision: .revision(pending.cipher.updatedAt), cipher: pending.cipher)
+            syncRevision = sync.confirmedRevision
+            revealed.removeAll(); revealExpiry.removeAll(); revokeAll(); refresh()
+            syncStatus = "Pulled \(pending.records.count) encrypted \(pending.records.count == 1 ? "entry" : "entries") (revision \(pending.cipher.updatedAt))."
+        } catch {
+            syncStatus = VaultSyncError.invalidCipher.userMessage
+        }
+    }
+    func cancelPendingSyncPull() {
+        guard pendingSyncPull != nil else { return }
+        pendingSyncPull = nil
+        syncStatus = "Pull cancelled. Local vault unchanged."
     }
     func pushSync(baseURL: String, vaultId: String, token: String, passphrase: String = "", syncKey: Data? = nil) async {
         guard unlocked, !lock.isLocked else {
@@ -378,4 +411,10 @@ final class AppModel: ObservableObject {
             syncStatus = VaultSyncError.invalidCipher.userMessage
         }
     }
+}
+
+struct PendingSyncPull {
+    let records: [StoredEntry]
+    let cipher: VaultCipher
+    let localCount: Int
 }

@@ -308,10 +308,27 @@ struct VaultSyncView: View {
             .toolbar {
                 KeyboardToolbar()
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { token = ""; passphrase = ""; dismiss() }.accessibilityIdentifier("sync.close")
+                    Button("Close") {
+                        token = ""; passphrase = ""; model.cancelPendingSyncPull(); dismiss()
+                    }.accessibilityIdentifier("sync.close")
                 }
             }
+            .alert(
+                "Replace local vault?",
+                isPresented: Binding(
+                    get: { model.pendingSyncPull != nil },
+                    set: { if !$0 { model.cancelPendingSyncPull() } }
+                ),
+                presenting: model.pendingSyncPull
+            ) { _ in
+                Button("Replace local vault", role: .destructive) { model.confirmPendingSyncPull() }
+                    .accessibilityIdentifier("sync.confirmReplace")
+                Button("Cancel", role: .cancel) { model.cancelPendingSyncPull() }
+                    .accessibilityIdentifier("sync.cancelReplace")
+            } message: { pending in
+                Text("Pulling revision \(pending.cipher.updatedAt) (\(pending.records.count) remote \(pending.records.count == 1 ? "entry" : "entries")) will replace \(pending.localCount) local \(pending.localCount == 1 ? "entry" : "entries").")
+            }
         }
-        .onDisappear { token = ""; passphrase = "" }
+        .onDisappear { token = ""; passphrase = ""; model.cancelPendingSyncPull() }
     }
 }
