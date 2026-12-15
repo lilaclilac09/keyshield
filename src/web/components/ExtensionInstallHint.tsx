@@ -45,12 +45,12 @@ export const ExtensionInstallHint: React.FC<Props> = ({ variant, onOpenDocs }) =
             Its encrypted vault is separate from the dashboard Device Vault. No dashboard account, session token or sync is needed.
           </p>
           <div className={`${compact ? 'mt-2' : 'mt-3'} flex flex-wrap gap-2 text-[11px]`}>
-            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Test build</span>
-            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Under development</span>
-            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Not production release</span>
+            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Early access</span>
+            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Open source</span>
+            <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-amber-200">Self-host or use hosted app</span>
           </div>
           <p className={`${compact ? 'text-[11px] mt-2' : 'text-[12px] mt-2'} text-[#8a96c2] leading-relaxed`}>
-            Placeholder links: <a href={`${REPO_URL}/blob/main/DEVELOPMENT.md#mac-app-personal-dmg`} target="_blank" rel="noreferrer" className="text-white hover:underline">Desktop install (placeholder)</a> · <a href={`${REPO_URL}/blob/main/src/extension/README.md#install--firefox--muse-browser-agnostic`} target="_blank" rel="noreferrer" className="text-white hover:underline">Extension install (placeholder)</a>. Verify latest in <a href={`${REPO_URL}/blob/main/CHANGELOG.md`} target="_blank" rel="noreferrer" className="text-white hover:underline">CHANGELOG</a>.
+            Install guides: <a href={`${REPO_URL}/blob/main/DEVELOPMENT.md#mac-app-personal-dmg`} target="_blank" rel="noreferrer" className="text-white hover:underline">Desktop install guide</a> · <a href={`${REPO_URL}/blob/main/src/extension/README.md#install--firefox--muse-browser-agnostic`} target="_blank" rel="noreferrer" className="text-white hover:underline">Extension install guide</a>. Verify latest in <a href={`${REPO_URL}/blob/main/CHANGELOG.md`} target="_blank" rel="noreferrer" className="text-white hover:underline">CHANGELOG</a>.
           </p>
         </div>
       </div>
