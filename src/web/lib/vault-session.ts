@@ -27,28 +27,21 @@ import {
 import { makeBearerHolder, prfSalt, type BearerHolder } from './sync-auth';
 import { unb64u, b64u } from './zk';
 import { makeHttpSyncBackend, SyncAuthError, SyncHttpError, type SyncBackend } from './sync';
-import { PROD_SYNC_URL, usePublicControlPlaneFallback } from './host-deploy';
+import { resolveVaultSyncUrl } from './host-deploy';
 
-export const SYNC_URL: string = (() => {
-  // vite's `define` replaces the literal `process.env.KEYSHIELD_SYNC_URL`
-  // at build time. Without CI env, bundles can still bake localhost:8787 —
-  // override on the real production dashboard host so Path A unlock works.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  const fromBuild =
-    typeof process !== 'undefined' && process.env.KEYSHIELD_SYNC_URL
-      ? process.env.KEYSHIELD_SYNC_URL
-      : 'http://localhost:8787';
+export const SYNC_URL = resolveVaultSyncUrl(
+  typeof window !== 'undefined' ? window.location.hostname : (import.meta.env.DEV ? 'localhost' : ''),
+  import.meta.env.VITE_SYNC_URL,
+  process.env.KEYSHIELD_SYNC_URL,
+  process.env.KEYSHIELD_PUBLIC_SYNC_URL,
+);
+export const VAULT_SYNC_CONFIG_ERROR =
+  'Device Vault is unavailable: vault sync is not configured for this dashboard. The deployment administrator must set VITE_SYNC_URL and rebuild.';
 
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (usePublicControlPlaneFallback(host, fromBuild)) {
-      if (PROD_SYNC_URL) return PROD_SYNC_URL;
-    }
-    return fromBuild;
-  }
-
-  return fromBuild;
-})();
+export function requireVaultSyncUrl(): string {
+  if (!SYNC_URL) throw new Error(VAULT_SYNC_CONFIG_ERROR);
+  return SYNC_URL;
+}
 
 // Why cache vaultId in localStorage: it's derived from PRF output, which we
 // can only obtain from a WebAuthn ceremony (Face ID / TouchID prompt). Caching
@@ -160,10 +153,11 @@ export async function enrollVault(
   attestation: unknown,
   expectedChallenge: string,
 ): Promise<{ vaultId: string }> {
+  const syncUrl = requireVaultSyncUrl();
   const vaultId = await deriveVaultId(prfOutput);
   let res: Response;
   try {
-    res = await fetch(`${SYNC_URL}/auth/register`, {
+    res = await fetch(`${syncUrl}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ vaultId, attestation, expectedChallenge }),
@@ -193,6 +187,7 @@ export async function unlockVault(
 }
 
 async function unlockVaultSession(prfOutput: ArrayBuffer, assertion: unknown) {
+  const syncUrl = requireVaultSyncUrl();
   const vaultId = await deriveVaultId(prfOutput);
   if (approvalSnapshot && approvalSnapshot.vaultId !== vaultId) invalidateApprovalSnapshot();
   const masterKey = await deriveMasterKey(prfOutput);
@@ -200,7 +195,7 @@ async function unlockVaultSession(prfOutput: ArrayBuffer, assertion: unknown) {
 
   let exchangeRes: Response;
   try {
-    exchangeRes = await fetch(`${SYNC_URL}/auth/exchange`, {
+    exchangeRes = await fetch(`${syncUrl}/auth/exchange`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ vaultId, assertion }),
@@ -216,7 +211,7 @@ async function unlockVaultSession(prfOutput: ArrayBuffer, assertion: unknown) {
 
   const bearer = makeBearerHolder();
   bearer.set(token, expiresAt);
-  const sync = makeHttpSyncBackend(SYNC_URL);
+  const sync = makeHttpSyncBackend(syncUrl);
 
   const cipher = await sync.pull(vaultId, () => bearer.get());
   const plaintext = cipher ? await decryptVault(masterKey, cipher) : emptyVault();
@@ -302,10 +297,13 @@ export async function getCfChallenge(prfOutput: ArrayBuffer): Promise<string> {
   return getCfChallengeForVaultId(vaultId);
 }
 
+export class VaultNotRegisteredError extends Error {}
+
 export async function getCfChallengeForVaultId(vaultId: string): Promise<string> {
+  const syncUrl = requireVaultSyncUrl();
   let res: Response;
   try {
-    res = await fetch(`${SYNC_URL}/auth/challenge`, {
+    res = await fetch(`${syncUrl}/auth/challenge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ vaultId }),
@@ -318,13 +316,11 @@ export async function getCfChallengeForVaultId(vaultId: string): Promise<string>
     invalidateApprovalSnapshot();
     const err = await res.json().catch(() => ({ error: `challenge failed (${res.status})` }));
     const msg = (err as { error?: string }).error ?? `challenge failed (${res.status})`;
-    const unregistered = res.status === 404 && /vault not registered/i.test(msg);
-    if (unregistered) clearCachedVaultId();
-    throw new Error(
-      unregistered
-        ? `${msg} — stale browser cache cleared. Enroll passkey again (local wrangler resets wipe vault rows).`
-        : msg,
-    );
+    if (res.status === 404 && msg === 'vault not registered') {
+      if (getCachedVaultId() === vaultId) clearCachedVaultId();
+      throw new VaultNotRegisteredError(msg);
+    }
+    throw new Error(msg);
   }
   const { challenge } = await res.json() as { challenge: string };
   return challenge;

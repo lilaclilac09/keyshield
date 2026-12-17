@@ -30,6 +30,7 @@ import { humanActionError } from '../src/web/lib/human-usable';
 import { storeUpstreamKey } from '../src/web/lib/api';
 import { storeZkItem } from '../src/web/lib/zk';
 import { VaultSection } from '../src/web/components/sections/VaultSection';
+import { VaultItemCard } from '../src/web/components/VaultItemCard';
 import { ActivitySection } from '../src/web/components/sections/ActivitySection';
 import { AddKeyModal } from '../src/web/components/AddKeyModal';
 import { DeviceVaultConsent } from '../src/web/components/DeviceVaultConsent';
@@ -399,6 +400,40 @@ describe('central guards and consent', () => {
     tree = render(() => VaultSection({ ...vaultProps, unlocked: true, onUnlock }));
     expect(findNode(tree, node => node.type === DeviceVaultConsent)).toBeUndefined();
     expect(requests).toHaveLength(0);
+  });
+  it('keeps a Lock control available in the unlocked vault and notifies the dashboard on lock', async () => {
+    await unlock();
+    const dispatch = vi.spyOn(window, 'dispatchEvent');
+    const tree = render(() => VaultSection({ ...vaultProps, unlocked: true }));
+    const lock = findNode(tree, node => node.type === 'button' && renderedText(node).trim() === 'Lock');
+    lock.props.onClick();
+    expect(vaultSession.isVaultUnlocked()).toBe(false);
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'ks-vault-changed' }));
+  });
+  it('discards revealed card state on Lock even when the hosted row stays visible', async () => {
+    await unlock();
+    vi.stubGlobal('window', { ...window, setInterval: vi.fn(() => 1) });
+    const props = {
+      ...vaultProps,
+      items: [{ id: 'synthetic-zk-row', name: 'ZK key', type: 'api_key' as const, value: '', tags: [], createdAt: '2026-05-01' }],
+      onDecrypt: vi.fn(async () => raw),
+    };
+    const unlocked = render(() => VaultSection({ ...props, unlocked: true }));
+    const card = findNode(unlocked, node => node.type === VaultItemCard);
+    hooks.states = [];
+    const reveal = findNode(render(() => VaultItemCard(card.props)), node => node.props?.title === 'Reveal');
+    await reveal.props.onClick();
+    expect(renderedText(render(() => VaultItemCard(card.props)))).toContain(raw);
+
+    findNode(unlocked, node => node.type === 'button' && renderedText(node).trim() === 'Lock').props.onClick();
+    const revealedState = hooks.states;
+    hooks.states = [];
+    const lockedTree = render(() => VaultSection({ ...props, unlocked: false }));
+    const locked = findNode(lockedTree, node => node.type === VaultItemCard);
+    expect(locked.props.item.id).toBe(card.props.item.id);
+    const gridKey = (tree: any) => findNode(tree, node => Array.isArray(node.props?.children) && node.props.children.some((child: any) => child?.type === VaultItemCard)).key;
+    hooks.states = gridKey(lockedTree) === gridKey(unlocked) && locked.key === card.key ? revealedState : [];
+    expect(renderedText(render(() => VaultItemCard(locked.props)))).not.toContain(raw);
   });
   it.each(['sessions', 'reveal field'] as const)('%s never renders token characters or fragments until explicitly revealed', (surface) => {
     const token = 'SYNTHETIC-TOKEN-PRIVATE-PREFIX-and-private-suffix-993355';

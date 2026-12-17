@@ -27,11 +27,12 @@ import {
   X, Check, Trash2, ChevronDown, ChevronUp, Fingerprint, ArrowRight, Cpu,
 } from 'lucide-react';
 
-import { apiFetch, proxyFetch, registerPasskey, requestVaultUnlock, getPasskeyTrust, setPasskeyTrust, getWalletAddress, API_BASE, getToken, PasskeyAlreadyEnrolledError } from '../../lib/auth';
+import { apiFetch, proxyFetch, registerPasskey, requestVaultUnlock, getPasskeyTrust, setPasskeyTrust, getWalletAddress, API_BASE, getToken, PasskeyAlreadyEnrolledError, PasskeySeatLimitError, VaultPasskeySetupError, hasPendingVaultEnrollment, needsVaultPasskeyEnrollment } from '../../lib/auth';
 import {
   isVaultUnlocked, lockVault, listEntries, removeEntry,
 } from '../../lib/vault-session';
 import { saveKeyOnDevice } from '../../lib/device-save';
+import { emitVaultChanged } from '../../lib/vault-list';
 import type { VaultEntry } from '../../lib/vault';
 import { ZkModeCard } from './ZkModeCard';
 
@@ -544,6 +545,8 @@ export const DeviceVaultSection: React.FC = () => {
   const [trust, setTrust]       = useState(() => getPasskeyTrust());
   const [unlocked, setUnlocked] = useState<boolean>(() => isVaultUnlocked());
   const [unenrolledUser, setUnenrolledUser] = useState<string | null>(null);
+  const [setupSuggestedFor, setSetupSuggestedFor] = useState<string | null>(null);
+  const [seatBlockedFor, setSeatBlockedFor] = useState<string | null>(null);
   const [entries, setEntries]   = useState<VaultEntry[]>(() => (isVaultUnlocked() ? listEntries() : []));
   const [extKeys, setExtKeys]   = useState<ShimEntry[]>([]);
   const [phase, setPhase]       = useState<Phase>('idle');
@@ -552,7 +555,10 @@ export const DeviceVaultSection: React.FC = () => {
   const [showAdd, setShowAdd]   = useState(false);
   const trustedUser = trust?.userId;
   const token = getToken();
-  const needsEnrollment = !trustedUser || trustedUser === unenrolledUser;
+  const needsEnrollment = !trustedUser || trustedUser === unenrolledUser || needsVaultPasskeyEnrollment(trustedUser);
+  const resumeEnrollment = !!trustedUser && hasPendingVaultEnrollment(trustedUser) && getWalletAddress() === trustedUser;
+  const seatBlocked = !!trustedUser && trustedUser === seatBlockedFor;
+  const offerSetup = needsEnrollment || (!!trustedUser && trustedUser === setupSuggestedFor) || resumeEnrollment;
 
   useEffect(() => {
     setUnenrolledUser(null);
@@ -591,14 +597,29 @@ export const DeviceVaultSection: React.FC = () => {
     setPhaseMsg('Tap your passkey to enroll…');
     setErr('');
     try {
-      await registerPasskey('Device Vault');
+      if (!resumeEnrollment) {
+        const registration = await registerPasskey('Device Vault');
+        if (!registration.vaultEnrolled) {
+          setUnenrolledUser(trustedUser ?? getPasskeyTrust()?.userId ?? null);
+          setErr(registration.vaultWarning ?? 'Device Vault enrollment failed.');
+          return;
+        }
+      }
       setUnenrolledUser(null);
       refresh();
       setPhaseMsg('Unlocking…');
-      await requestVaultUnlock();
+      await requestVaultUnlock(resumeEnrollment);
+      setSetupSuggestedFor(null);
       refresh();
+      emitVaultChanged();
     } catch (e2) {
-      if (e2 instanceof PasskeyAlreadyEnrolledError) {
+      if (e2 instanceof PasskeySeatLimitError) {
+        const userId = getWalletAddress() ?? trustedUser ?? null;
+        if (userId && !getPasskeyTrust()) setPasskeyTrust(userId, '');
+        refresh();
+        setSeatBlockedFor(userId);
+        setErr('Your account has no free personal passkey seat. Try unlocking with your existing Device Vault passkey. If it was never set up here, contact support before changing your sign-in passkey.');
+      } else if (e2 instanceof PasskeyAlreadyEnrolledError) {
         // Passkey exists on this authenticator already — set local trust so
         // requestVaultUnlock() can find the userId, then run the unlock flow
         // directly. One extra Face ID prompt instead of a dead-end error.
@@ -607,8 +628,11 @@ export const DeviceVaultSection: React.FC = () => {
         setPhaseMsg('Unlocking with existing passkey…');
         try {
           await requestVaultUnlock();
+          setSetupSuggestedFor(null);
           refresh();
+          emitVaultChanged();
         } catch (e3) {
+          if (e3 instanceof VaultPasskeySetupError) setSetupSuggestedFor(getPasskeyTrust()?.userId ?? null);
           setErr(e3 instanceof Error ? e3.message : 'Unlock failed');
         }
       } else {
@@ -626,8 +650,11 @@ export const DeviceVaultSection: React.FC = () => {
     setErr('');
     try {
       await requestVaultUnlock();
+      setSetupSuggestedFor(null);
       refresh();
+      emitVaultChanged();
     } catch (e2) {
+      if (e2 instanceof VaultPasskeySetupError) setSetupSuggestedFor(trustedUser ?? null);
       setErr(e2 instanceof Error ? e2.message : 'Unlock failed');
     } finally {
       setPhase('idle');
@@ -638,6 +665,7 @@ export const DeviceVaultSection: React.FC = () => {
   const lock = () => {
     lockVault();
     refresh();
+    emitVaultChanged();
   };
 
   const remove = async (upstream: string) => {
@@ -697,16 +725,16 @@ export const DeviceVaultSection: React.FC = () => {
       )}
 
       {/* State 1 — not registered */}
-      {needsEnrollment && !unlocked && (
+      {offerSetup && (!seatBlocked || resumeEnrollment) && !unlocked && (
         <div className="rounded-xl border border-dashed border-[#243365]/60 py-16 flex flex-col items-center text-center px-6">
           <div className="w-12 h-12 rounded-xl bg-[#131c39] border border-[#243365]/50 flex items-center justify-center mb-4">
             <KeyRound size={20} className="text-white" strokeWidth={1.75} />
           </div>
           <p className="text-[14px] text-[#e8ecff] font-medium">Set up Device Vault</p>
           <p className="text-[12px] text-[#8a96c2] mt-1 mb-5 max-w-md leading-relaxed">
-            Enrolls a passkey with WebAuthn PRF. The master key is derived
-            on this device and never reaches our servers. Subsequent unlocks
-            need the same authenticator.
+            {resumeEnrollment
+              ? 'Finish setting up the vault with your existing passkey. This does not add a passkey to your account.'
+              : 'Enrolls a passkey with WebAuthn PRF. The master key is derived on this device and never reaches our servers. Subsequent unlocks need the same authenticator.'}
           </p>
           <button
             onClick={enroll}
@@ -714,13 +742,13 @@ export const DeviceVaultSection: React.FC = () => {
             className="h-9 px-4 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-black text-[12px] font-semibold uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
           >
             {phase === 'busy' ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-            {phase === 'busy' ? phaseMsg : 'Enroll passkey'}
+            {phase === 'busy' ? phaseMsg : resumeEnrollment ? 'Finish vault setup' : 'Enroll passkey'}
           </button>
         </div>
       )}
 
       {/* State 2 — registered + locked */}
-      {!needsEnrollment && !unlocked && (
+      {(!needsEnrollment || seatBlocked) && !unlocked && (
         <div className="rounded-xl border border-[#243365]/50 py-12 flex flex-col items-center text-center px-6 bg-[#131c39]">
           <div className="w-12 h-12 rounded-xl bg-[#0e1631] border border-[#243365]/50 flex items-center justify-center mb-4">
             <Lock size={18} className="text-[#a8b3d8]" strokeWidth={1.75} />

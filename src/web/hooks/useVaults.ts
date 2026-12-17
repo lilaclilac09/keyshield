@@ -193,16 +193,20 @@ export const useVaults = (searchQuery: string, _activeFilter: string) => {
     return () => window.removeEventListener('message', onMsg);
   }, [refresh]);
 
+  const visibleItems = useMemo(
+    () => unlocked ? vaultItems : vaultItems.filter((item) => !item.id.startsWith('device:')),
+    [unlocked, vaultItems],
+  );
   const filteredItems = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    if (!q) return vaultItems;
-    return vaultItems.filter(
+    if (!q) return visibleItems;
+    return visibleItems.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
         item.domain?.toLowerCase().includes(q) ||
         item.tags.some((t) => t.toLowerCase().includes(q)),
     );
-  }, [vaultItems, searchQuery]);
+  }, [visibleItems, searchQuery]);
 
   const addItem = useCallback(
     async (data: Partial<VaultItem> & { upstream?: string; rawKey?: string }) => {
@@ -266,7 +270,7 @@ export const useVaults = (searchQuery: string, _activeFilter: string) => {
 
   return {
     items: filteredItems,
-    allItems: vaultItems,
+    allItems: visibleItems,
     loading,
     error,
     unlocked,

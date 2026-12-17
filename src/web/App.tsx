@@ -244,11 +244,11 @@ const MainContent: React.FC = () => {
           throw err;
         }
       }} initialData={prefilledData} onUnlock={unlock} />
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 flex-col md:flex-row">
         <Sidebar items={NAV} active={section} onNavigate={goSection} walletAddress={fullAddr} connected={!!fullAddr} sol={home?.wallet.sol} usdc={home?.wallet.usdc} onCopyAddress={() => { void copyWithFeedback(fullAddr); }} onLogout={handleLogout} />
-        <main className="flex-1 min-w-0 flex flex-col bg-[#0b1226]">
+        <main className="flex-1 min-h-0 min-w-0 flex flex-col bg-[#0b1226]">
           <Header title={config.title} subtitle={config.subtitle} onSearch={section === 'home' ? undefined : () => setIsSearchOpen(true)} onAdd={section === 'vault' ? () => setIsAddModalOpen(true) : undefined} searchActive={!!searchQuery} actions={<HealthBadge />} />
-          <div className="flex-1 overflow-auto px-6 py-6">
+          <div className="flex-1 overflow-auto px-3 py-4 sm:px-6 sm:py-6">
             <div className="max-w-5xl mx-auto">
               {section === 'home' && (
                 <HomeSection

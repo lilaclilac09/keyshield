@@ -3,6 +3,7 @@ import {
   hostedDashboardHref,
   isLocalViteSigninHost,
   PROD_DASHBOARD_URL,
+  resolveVaultSyncUrl,
   signinDashboardHref,
 } from "../src/web/lib/host-deploy";
 
@@ -46,5 +47,20 @@ describe("hosted Sign-in bounce", () => {
 
   it("marks Sign-in with ext=1 so the extension session restores", () => {
     expect(signinDashboardHref()).toBe("https://app.ks.aileena.xyz/?ext=1");
+  });
+});
+
+describe("Device Vault sync URL", () => {
+  it("defaults to loopback only for a local dashboard", () => {
+    expect(resolveVaultSyncUrl("localhost")).toBe("http://localhost:8787");
+    expect(resolveVaultSyncUrl("app.example.test")).toBeNull();
+    expect(resolveVaultSyncUrl("app.example.test", "http://localhost:8787")).toBeNull();
+  });
+
+  it("prefers explicit configuration and accepts a legacy public fallback", () => {
+    const worker = "https://sync.example.test";
+    expect(resolveVaultSyncUrl("app.example.test", ` ${worker}/ `, "https://old.example.test")).toBe(worker);
+    expect(resolveVaultSyncUrl("app.example.test", "http://127.0.0.1:8787", worker)).toBe(worker);
+    expect(resolveVaultSyncUrl("localhost", "http://127.0.0.1:9000")).toBe("http://127.0.0.1:9000");
   });
 });
