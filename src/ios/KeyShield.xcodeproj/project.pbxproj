@@ -11,6 +11,8 @@
 		3425466B0FB2DE32704FF8E1 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 638CEAB9D1196CE7061BD66B /* ClipboardService.swift */; };
 		36050BF4F22C2B61AA79402B /* Primitives.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B98DF0818EBDFF2855F425 /* Primitives.swift */; };
 		3879AA94EBD30036122EA1C3 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01CD403FB7709EBE6714B54 /* VaultStore.swift */; };
+		E10A11B2C3D4E5F60718293B /* VaultSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10A11B2C3D4E5F60718293A /* VaultSync.swift */; };
+		E20B22C3D4E5F60718293A4C /* VaultSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20B22C3D4E5F60718293A4B /* VaultSyncTests.swift */; };
 		3941AEC5B0DFBD816A29D571 /* KeyShieldUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04FE2CD938EA3DB55971700C /* KeyShieldUITests.swift */; };
 		5100558B927476C2F435C763 /* PaymentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82A6FB24F515FCA099EC6736 /* PaymentsView.swift */; };
 		5BFD3C989389C7394581DC5E /* agents.json in Resources */ = {isa = PBXBuildFile; fileRef = F06746805706FE0693754777 /* agents.json */; };
@@ -83,6 +85,8 @@
 		D26EC857606E2674B705AB14 /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
 		D28DE3F1EA1F3A0BA620D2ED /* DeveloperReferenceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperReferenceViews.swift; sourceTree = "<group>"; };
 		E01CD403FB7709EBE6714B54 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultStore.swift; sourceTree = "<group>"; };
+		E10A11B2C3D4E5F60718293A /* VaultSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSync.swift; sourceTree = "<group>"; };
+		E20B22C3D4E5F60718293A4B /* VaultSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSyncTests.swift; sourceTree = "<group>"; };
 		E4B98DF0818EBDFF2855F425 /* Primitives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Primitives.swift; sourceTree = "<group>"; };
 		E934D2912D55007EE0C1C5A6 /* SimulatorApprovalDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorApprovalDemo.swift; sourceTree = "<group>"; };
 		F06746805706FE0693754777 /* agents.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = agents.json; sourceTree = "<group>"; };
@@ -142,6 +146,7 @@
 				E4B98DF0818EBDFF2855F425 /* Primitives.swift */,
 				899C45D46F2BBE7C20645435 /* ProviderRequestExecutor.swift */,
 				E01CD403FB7709EBE6714B54 /* VaultStore.swift */,
+				E10A11B2C3D4E5F60718293A /* VaultSync.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -170,6 +175,7 @@
 				0E479D7408C6267C986310B8 /* CoreTests.swift */,
 				0384749E4528946E914DA59F /* DemoPaymentsTests.swift */,
 				6B866639F580E681D76B0B42 /* ProxyExampleTests.swift */,
+				E20B22C3D4E5F60718293A4B /* VaultSyncTests.swift */,
 				0257FC5388399D883B587A76 /* Fixtures */,
 			);
 			path = KeyShieldTests;
@@ -302,6 +308,7 @@
 				AAEDACE2F0A6BD0CC74C4F5A /* CoreTests.swift in Sources */,
 				714D683B466FEF26FFFADE67 /* DemoPaymentsTests.swift in Sources */,
 				82E202BD2B17B816CF5B87DF /* ProxyExampleTests.swift in Sources */,
+				E20B22C3D4E5F60718293A4C /* VaultSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -333,6 +340,7 @@
 				C609921C6B8B34BEB9263A79 /* SecondaryViews.swift in Sources */,
 				7FEED6EBDAAAE1A4EF65A1DA /* SimulatorApprovalDemo.swift in Sources */,
 				3879AA94EBD30036122EA1C3 /* VaultStore.swift in Sources */,
+				E10A11B2C3D4E5F60718293B /* VaultSync.swift in Sources */,
 				E5B7EEA63EF2AE82E5248BC3 /* VaultViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -110,6 +110,7 @@ struct SettingsView: View {
     @State private var backupMode: BackupMode?
     @State private var recovery = false
     @State private var lostDevice = false
+    @State private var showSync = false
     var body: some View {
         NavigationStack {
             List {
@@ -135,6 +136,9 @@ struct SettingsView: View {
                     Button("Lock now", systemImage: "lock.fill") { model.lockNow() }.accessibilityIdentifier("settings.lock")
                     Button("Passkey (requires signed build with associated domain)") {}.disabled(true).accessibilityIdentifier("settings.passkey")
                 }
+                Section("Vault sync") {
+                    Button("Sync encrypted vault", systemImage: "arrow.triangle.2.circlepath") { showSync = true }.accessibilityIdentifier("settings.sync")
+                }
                 Section("Backup & recovery") {
                     Button("Encrypted backup export", systemImage: "square.and.arrow.up") { backupMode = .export }.accessibilityIdentifier("settings.backup")
                     Button("Restore encrypted backup", systemImage: "arrow.counterclockwise") { backupMode = .restore }.accessibilityIdentifier("settings.restore")
@@ -154,6 +158,7 @@ struct SettingsView: View {
                 .sheet(item: $backupMode) { BackupView(mode: $0) }
                 .sheet(isPresented: $recovery) { RecoveryInfoView(lostDevice: false) }
                 .sheet(isPresented: $lostDevice) { RecoveryInfoView(lostDevice: true) }
+                .sheet(isPresented: $showSync) { VaultSyncView() }
         }
     }
 }
@@ -234,5 +239,98 @@ struct RecoveryInfoView: View {
             }.navigationTitle(lostDevice ? "Lost device" : "Recovery")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("recovery.done") } }
         }
+    }
+}
+
+struct VaultSyncView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var baseURL = "https://sync.ks.aileena.xyz"
+    @State private var vaultId = ""
+    @State private var token = ""
+    @State private var passphrase = ""
+
+    private var revisionLabel: String {
+        switch model.syncRevision {
+        case .unknown: return "Unknown (pull before pushing)"
+        case .none: return "Empty remote vault"
+        case .revision(let rev): return "Revision \(rev)"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Sync worker URL", text: $baseURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .accessibilityIdentifier("sync.baseURL")
+                    TextField("Vault ID", text: $vaultId)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("sync.vaultId")
+                    SecureField("Session bearer token", text: $token)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("sync.token")
+                    SecureField("Sync passphrase (same on all devices)", text: $passphrase)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("sync.passphrase")
+                } header: {
+                    Text("Encrypted sync endpoint")
+                } footer: {
+                    Text("Ciphertext only (AES-GCM). Token and passphrase stay in memory for this unlocked session only.")
+                }
+                Section("Status") {
+                    LabeledContent("Server revision", value: revisionLabel)
+                    if let status = model.syncStatus {
+                        Text(status)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("sync.status")
+                    }
+                }
+                Section {
+                    Button("Pull from sync") {
+                        Task { await model.pullSync(baseURL: baseURL, vaultId: vaultId, token: token, passphrase: passphrase) }
+                    }
+                    .disabled(model.syncInFlight || vaultId.isEmpty || token.isEmpty || passphrase.isEmpty)
+                    .accessibilityIdentifier("sync.pull")
+                    Button("Push encrypted vault") {
+                        Task { await model.pushSync(baseURL: baseURL, vaultId: vaultId, token: token, passphrase: passphrase) }
+                    }
+                    .disabled(model.syncInFlight || model.syncRevision == .unknown || vaultId.isEmpty || token.isEmpty || passphrase.isEmpty)
+                    .accessibilityIdentifier("sync.push")
+                }
+            }
+            .navigationTitle("Vault sync")
+            .toolbar {
+                KeyboardToolbar()
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        token = ""; passphrase = ""; model.cancelPendingSyncPull(); dismiss()
+                    }.accessibilityIdentifier("sync.close")
+                }
+            }
+            .alert(
+                "Replace local vault?",
+                isPresented: Binding(
+                    get: { model.pendingSyncPull != nil },
+                    set: { if !$0 { model.cancelPendingSyncPull() } }
+                ),
+                presenting: model.pendingSyncPull
+            ) { _ in
+                Button("Replace local vault", role: .destructive) { model.confirmPendingSyncPull() }
+                    .accessibilityIdentifier("sync.confirmReplace")
+                Button("Cancel", role: .cancel) { model.cancelPendingSyncPull() }
+                    .accessibilityIdentifier("sync.cancelReplace")
+            } message: { pending in
+                Text("Pulling revision \(pending.cipher.updatedAt) (\(pending.records.count) remote \(pending.records.count == 1 ? "entry" : "entries")) will replace \(pending.localCount) local \(pending.localCount == 1 ? "entry" : "entries").")
+            }
+        }
+        .onDisappear { token = ""; passphrase = ""; model.cancelPendingSyncPull() }
     }
 }
