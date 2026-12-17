@@ -11,6 +11,8 @@ import { emitAppFeedback } from '../../lib/app-feedback';
 import { humanActionError } from '../../lib/human-usable';
 import { VaultSyncChangeError } from '../../lib/vault-sync-status';
 import { AgentApprovalsPanel } from './AgentApprovalsPanel';
+import { LeakBanner } from '../LeakBanner';
+import { detectLeakedKeys } from '../../lib/leak-detector';
 
 interface Props {
   items: VaultItem[]; total: number; searchQuery: string;
@@ -26,6 +28,7 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
   const [msg, setMsg] = useState<string | null>(null);
   const [needsVault, setNeedsVault] = useState(false);
   const detected = detectUpstream(paste);
+  const leaks = detectLeakedKeys(paste);
 
   const saveAndCall = async (alsoCall: boolean) => {
     const gate = quickPasteError(paste);
@@ -83,6 +86,7 @@ export const VaultSection: React.FC<Props> = ({ items, total, searchQuery, onAdd
       <p className="text-[12px] text-[#8a96c2]">Per-agent use of Device Vault keys is not available in this app. Saving here does not give agents access. Approval exists only as an opt-in development mock, not in the packaged app.</p>
       <p className="text-[12px] text-[#8a96c2]">Legacy non-ZK /manage/store records are separate: they contain backend-readable plaintext, local to this device only if the backend runs here. Dashboard saves do not use that path.</p>
       <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={2} placeholder="sk-or-…  sk-proj-…  gsk_…  helius UUID…" className="w-full rounded-lg bg-[#0e1631] border border-[#243365] px-3 py-2 text-[14px] font-mono text-white placeholder:text-[#3e4a72]" />
+      <LeakBanner leaks={leaks} />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] text-[#8a96c2]">{detected.matched ? `Provider from your paste: ${detected.upstream} ${detected.prefix}` : 'Paste a key to recognize its provider'}</span>
         <button type="button" disabled={busy || !paste.trim()} onClick={() => void saveAndCall(false)} className="h-9 px-3 rounded-lg bg-white text-black text-[13px] font-semibold disabled:opacity-50">{busyAction === 'save' ? 'Saving…' : 'Save'}</button>
