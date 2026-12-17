@@ -1,10 +1,10 @@
-<!-- Acceptance standard: ACCEPTANCE.md. CI fails if any field below is empty. -->
+<!-- Acceptance standard: lilaclilac09/aileen_machina_01 ops/acceptance/ACCEPTANCE.md and repo ACCEPTANCE.md. CI runs the shared acceptance workflow on every PR. -->
 
 ## summary
 
 ## evidence
 
-Use one `txt` fenced block with all eight labels exactly once, in the order shown.
+<!-- Fill all eight fields below. `safe to merge:` must be one of `yes` / `no` / `yes after manual env/config step` and must not be followed by extra trailing text outside a new heading. UI changes require a 390x844 screenshot and interaction proof. Do not mark ready based only on code inspection. -->
 
 ```txt
 root cause:
@@ -16,9 +16,3 @@ remaining risks:
 manual steps:
 safe to merge:
 ```
-
-`safe to merge:` is one of `yes` / `no` / `yes after manual env/config step`.
-
-- [ ] UI change: screenshot at 390×844 + interaction proof attached
-
-Do not mark ready based only on code inspection.
