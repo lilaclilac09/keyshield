@@ -9,7 +9,7 @@ Sources:
 - [aileen_machina_01/QA.md](https://github.com/lilaclilac09/aileen_machina_01/blob/main/QA.md) and [.github/pull_request_template.md](https://github.com/lilaclilac09/aileen_machina_01/blob/main/.github/pull_request_template.md)
 - [polar-lab/.cursor/rules/ship-visible-mvp.mdc](https://github.com/lilaclilac09/polar-lab/blob/main/.cursor/rules/ship-visible-mvp.mdc)
 
-Machine check: `python scripts/check_acceptance.py` runs on every PR (`.github/workflows/acceptance.yml`) and fails when the PR body misses the evidence closer or a closer field uses a forbidden claim ("should work", "should be fixed", "looks good", or the Chinese equivalents encoded in the script).
+Machine check: `.github/workflows/acceptance.yml` runs Aileen's shared acceptance workflow ([`lilaclilac09/aileen_machina_01/.github/workflows/acceptance.yml@main`](https://github.com/lilaclilac09/aileen_machina_01/blob/main/.github/workflows/acceptance.yml), [`ops/acceptance/ACCEPTANCE.md`](https://github.com/lilaclilac09/aileen_machina_01/blob/main/ops/acceptance/ACCEPTANCE.md)) on every PR via `workflow_call`. It checks the evidence closer, `safe to merge` value, forbidden speculative phrases, UI screenshot/interaction evidence, localhost/preview-as-production claims, blocker fields, and `checks run` checkboxes, and lists this repository's rule overlays as additional manual items.
 
 ## 1. Workflow — `AGENTS.md`, `senior-engineer-loop.mdc`
 
@@ -50,7 +50,7 @@ Machine check: `python scripts/check_acceptance.py` runs on every PR (`.github/w
 
 ## 6. Repo-specific rules
 
-This repo's own `AGENTS.md`, `CLAUDE.md`, `.cursor` rules, and README instructions also apply.
+This repo's own `AGENTS.md`, `CLAUDE.md`, `SPEC.md` (sections 10 to 18), `.cursor` rules, and `README.md` instructions apply as KeyShield overlays alongside the shared acceptance standard.
 
 ## 7. Blockers — `AGENTS.md` blocker table
 
