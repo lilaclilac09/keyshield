@@ -11,10 +11,7 @@ const after = path.resolve(process.env.PERF_AFTER || `${root}-after`);
 const python = process.env.PERF_PYTHON || '/home/ubuntu/perf-venv/bin/python';
 const iterations = Number(process.env.PERF_ITERATIONS || 5);
 const sha = dir => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
-const revisions = { before: sha(before), after: sha(after) };
-if (revisions.after !== 'adb3334823f51076105a9bfdb19042c4b867493b') throw Error('Unexpected AFTER revision');
-if (revisions.before !== '9c0070ca31a3c4ad3f27ba1046febb4a6e2b1116') throw Error('Unexpected BEFORE revision');
-await mkdir(out, { recursive: true });
+let revisions = { before: '', after: '' };
 
 function service(command, args, cwd, env = {}) {
   // Deliberately discard service output: never persist headers, tokens or cookies.
@@ -211,6 +208,10 @@ function report(runs) {
 }
 
 async function main() {
+revisions = { before: sha(before), after: sha(after) };
+if (revisions.after !== 'adb3334823f51076105a9bfdb19042c4b867493b') throw Error('Unexpected AFTER revision');
+if (revisions.before !== '9c0070ca31a3c4ad3f27ba1046febb4a6e2b1116') throw Error('Unexpected BEFORE revision');
+await mkdir(out, { recursive: true });
 const runs=[];
 for(let i=1;i<=iterations;i++) for(const revision of ['before','after']) {
   const run=await journey(revision,i);runs.push(run);

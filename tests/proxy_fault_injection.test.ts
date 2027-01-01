@@ -13,7 +13,7 @@
  */
 import { execFile } from "node:child_process";
 import http from "node:http";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const execFileAsync = promisify(execFile);
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PYTHON = process.env.KS_PYTHON ?? "/workspace/.venv/bin/python";
+const PYTHON =
+  process.env.KS_PYTHON ??
+  [join(ROOT, ".venv/bin/python"), "/workspace/.venv/bin/python"].find((p) => existsSync(p)) ??
+  "python3";
 const DRIVER = join(ROOT, "tests/proxy_fault_injection_driver.py");
 
 const ADVERTISED_TOKENS = 1000;
